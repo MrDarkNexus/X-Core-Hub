@@ -1,0 +1,3027 @@
+--// Custom Obsidian-Style UI Library (Remastered Clean UI Shell - Full ESP + Fixed Door & Trash ESP)
+
+local Services = setmetatable({}, {
+	__index = function(Self, Name)
+		local Ok, Ref = pcall(function()
+			if cloneref then
+				return cloneref(game:GetService(Name))
+			end
+			return game:GetService(Name)
+		end)
+		return Ok and Ref or game:GetService(Name)
+	end
+})
+
+local Players = Services.Players
+local TweenService = Services.TweenService
+local UserInputService = Services.UserInputService
+local RunService = Services.RunService
+local CoreGui = Services.CoreGui
+
+local LocalPlayer = Players.LocalPlayer
+
+local function GetGuiParent()
+	local ok, hui = pcall(function() return gethui and gethui() end)
+	if ok and hui then return hui end
+	return CoreGui
+end
+
+--// Obsidian Renk Paleti
+local Theme = {
+	Background = Color3.fromRGB(15, 15, 18),
+	Sidebar = Color3.fromRGB(12, 12, 15),
+	Topbar = Color3.fromRGB(18, 18, 22),
+	SectionBg = Color3.fromRGB(19, 19, 23),
+	SectionHeader = Color3.fromRGB(24, 24, 29),
+	ElementBg = Color3.fromRGB(26, 26, 32),
+	ElementHover = Color3.fromRGB(33, 33, 41),
+	Border = Color3.fromRGB(40, 40, 48),
+	BorderLight = Color3.fromRGB(56, 56, 68),
+	Accent = Color3.fromRGB(125, 85, 255),
+	AccentDark = Color3.fromRGB(85, 55, 190),
+	Text = Color3.fromRGB(235, 235, 240),
+	SubText = Color3.fromRGB(145, 145, 158),
+	Risky = Color3.fromRGB(235, 70, 70),
+	Success = Color3.fromRGB(70, 210, 125),
+	WarningBg = Color3.fromRGB(38, 17, 19),
+	WarningBorder = Color3.fromRGB(165, 48, 52)
+}
+
+--// İkon Yardımcı Sistemi
+local Frontier = {}
+local FrontierIconMap = {
+	["house"] = "rbxassetid://10723407389",
+	["home"] = "rbxassetid://10723407389",
+	["shield"] = "rbxassetid://10734951847",
+	["eye"] = "rbxassetid://10723346959",
+	["earth"] = "rbxassetid://10723404337",
+	["globe"] = "rbxassetid://10723404337",
+	["info"] = "rbxassetid://10723415903",
+	["layers"] = "rbxassetid://10723424505",
+	["settings"] = "rbxassetid://10734950309",
+	["gear"] = "rbxassetid://10734950309",
+	["archives"] = "rbxassetid://104508835882225",
+	["archives_custom"] = "rbxassetid://104508835882225",
+	["stairwell"] = "rbxassetid://80017304328364",
+	["stairwell_custom"] = "rbxassetid://80017304328364",
+	["halloween"] = "rbxassetid://101034055693026",
+	["vault"] = "rbxassetid://10723426911",
+	["vault_custom"] = "rbxassetid://10723426911"
+}
+
+function Frontier.ResolveIcon(iconInput)
+	if not iconInput or iconInput == "" then
+		return nil
+	end
+	local str = tostring(iconInput)
+	if string.find(str, "rbxassetid://", 1, true) or string.find(str, "rbxthumb://", 1, true) then
+		return str
+	end
+	if tonumber(str) then
+		return "rbxassetid://" .. str
+	end
+	local key = string.lower(str):gsub("^frontier%-", ""):gsub("^lucide%-", "")
+	return FrontierIconMap[key]
+end
+
+local Library = {
+	Toggles = {},
+	Options = {},
+	SearchableElements = {},
+	MenuKeybind = Enum.KeyCode.RightControl,
+	Visible = true,
+	AccentInstances = {},
+	SavedConfigs = {}
+}
+
+local Toggles = Library.Toggles
+local Options = Library.Options
+
+local function Create(className, props, children)
+	local inst = Instance.new(className)
+	for k, v in pairs(props or {}) do
+		inst[k] = v
+	end
+	for _, child in ipairs(children or {}) do
+		child.Parent = inst
+	end
+	return inst
+end
+
+local function RegisterAccent(inst, prop)
+	table.insert(Library.AccentInstances, { Inst = inst, Prop = prop })
+	inst[prop] = Theme.Accent
+end
+
+local function UpdateThemeAccent(newColor)
+	Theme.Accent = newColor
+	for _, entry in ipairs(Library.AccentInstances) do
+		if entry.Inst and entry.Inst.Parent then
+			entry.Inst[entry.Prop] = newColor
+		end
+	end
+end
+
+local function Tween(inst, info, props)
+	local t = TweenService:Create(inst, info, props)
+	t:Play()
+	return t
+end
+
+--// Ana ScreenGui
+local ScreenGui = Create("ScreenGui", {
+	Name = "ObsidianAuthenticUI_Remastered_" .. tostring(math.random(10000, 99999)),
+	Parent = GetGuiParent(),
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	ResetOnSpawn = false,
+	DisplayOrder = 9999
+})
+
+--// Bildirim Konteyneri
+local NotifyHolder = Create("Frame", {
+	Name = "Notifications",
+	Parent = ScreenGui,
+	AnchorPoint = Vector2.new(1, 1),
+	Position = UDim2.new(1, -14, 1, -14),
+	Size = UDim2.new(0, 290, 1, -28),
+	BackgroundTransparency = 1
+}, {
+	Create("UIListLayout", {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		VerticalAlignment = Enum.VerticalAlignment.Bottom,
+		Padding = UDim.new(0, 6)
+	})
+})
+
+function Library:Notify(cfg)
+	cfg = typeof(cfg) == "table" and cfg or { Title = "Notification", Body = tostring(cfg or "") }
+	local title = cfg.Title or "Notification"
+	local body = cfg.Body or cfg.Description or ""
+	local duration = typeof(cfg.Time) == "number" and cfg.Time or 4
+
+	local style = (Options.NotifyStyle and Options.NotifyStyle.Value) or "Abysall"
+	local prefix = style == "Abysall" and "[Remastered] " or (style == "STX" and ">> " or "")
+
+	local Bar = Create("Frame", {
+		Name = "Bar",
+		Size = UDim2.new(0, 2, 1, 0),
+		BackgroundColor3 = Theme.Accent,
+		BorderSizePixel = 0
+	})
+	RegisterAccent(Bar, "BackgroundColor3")
+
+	local Card = Create("Frame", {
+		Parent = NotifyHolder,
+		Size = UDim2.new(1, 0, 0, body ~= "" and 50 or 32),
+		BackgroundColor3 = Theme.Topbar,
+		BorderSizePixel = 0,
+		ClipsDescendants = true
+	}, {
+		Create("UICorner", { CornerRadius = UDim.new(0, 4) }),
+		Create("UIStroke", { Color = Theme.BorderLight, Thickness = 1 }),
+		Bar,
+		Create("TextLabel", {
+			Position = UDim2.new(0, 10, 0, 5),
+			Size = UDim2.new(1, -16, 0, 16),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.Code,
+			Text = prefix .. title,
+			TextColor3 = Theme.Text,
+			TextSize = 12,
+			TextXAlignment = Enum.TextXAlignment.Left
+		}),
+		Create("TextLabel", {
+			Position = UDim2.new(0, 10, 0, 22),
+			Size = UDim2.new(1, -16, 0, 22),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.Gotham,
+			Text = body,
+			TextColor3 = Theme.SubText,
+			TextSize = 11,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Visible = body ~= ""
+		})
+	})
+
+	local keepNotifs = (Toggles.NotifyKeepNotifications and Toggles.NotifyKeepNotifications.Value) == true
+	if not keepNotifs then
+		task.delay(duration, function()
+			if Card and Card.Parent then
+				Tween(Card, TweenInfo.new(0.2), { Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1 })
+				task.wait(0.21)
+				if Card and Card.Parent then
+					Card:Destroy()
+				end
+			end
+		end)
+	end
+end
+
+--// Ana Pencere Oluşturucu
+function Library:CreateWindow(Config)
+	Config = Config or {}
+	local Window = {
+		Tabs = {},
+		ActiveTab = nil
+	}
+
+	local MainFrame = Create("Frame", {
+		Name = "ObsidianMainWindow",
+		Parent = ScreenGui,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.new(0, 730, 0, 490),
+		BackgroundColor3 = Theme.Background,
+		BorderSizePixel = 0
+	}, {
+		Create("UICorner", { CornerRadius = UDim.new(0, 4) }),
+		Create("UIStroke", { Color = Theme.BorderLight, Thickness = 1 })
+	})
+
+	local TopAccentLine = Create("Frame", {
+		Name = "TopAccentLine",
+		Parent = MainFrame,
+		Size = UDim2.new(1, 0, 0, 2),
+		BackgroundColor3 = Theme.Accent,
+		BorderSizePixel = 0,
+		ZIndex = 5
+	})
+	RegisterAccent(TopAccentLine, "BackgroundColor3")
+
+	local Topbar = Create("Frame", {
+		Name = "Topbar",
+		Parent = MainFrame,
+		Position = UDim2.new(0, 0, 0, 2),
+		Size = UDim2.new(1, 0, 0, 36),
+		BackgroundColor3 = Theme.Topbar,
+		BorderSizePixel = 0
+	}, {
+		Create("Frame", {
+			Position = UDim2.new(0, 0, 1, -1),
+			Size = UDim2.new(1, 0, 0, 1),
+			BackgroundColor3 = Theme.Border,
+			BorderSizePixel = 0
+		})
+	})
+
+	local TitleIcon = Create("ImageLabel", {
+		Parent = Topbar,
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 12, 0.5, 0),
+		Size = UDim2.new(0, 16, 0, 16),
+		BackgroundTransparency = 1,
+		Image = "rbxassetid://10723424505",
+		ImageColor3 = Theme.Accent
+	})
+	RegisterAccent(TitleIcon, "ImageColor3")
+
+	local TitleLabel = Create("TextLabel", {
+		Name = "HubTitle",
+		Parent = Topbar,
+		Position = UDim2.new(0, 34, 0, 0),
+		Size = UDim2.new(0, 280, 1, 0),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold,
+		Text = Config.Title or "Abysall Hub Continued • Remastered",
+		TextColor3 = Color3.new(1, 1, 1),
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left
+	})
+
+	local TitleGradient = Create("UIGradient", {
+		Parent = TitleLabel,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(165, 105, 255)),
+			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(75, 225, 255)),
+			ColorSequenceKeypoint.new(0.7, Color3.fromRGB(255, 110, 195)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 255, 175))
+		})
+	})
+
+	task.spawn(function()
+		local phase = 0
+		while ScreenGui and ScreenGui.Parent and TitleGradient and TitleGradient.Parent do
+			phase = (phase + RunService.RenderStepped:Wait() * 0.45) % 1
+			TitleGradient.Offset = Vector2.new(math.sin(phase * math.pi * 2) * 0.45, 0)
+			TitleGradient.Rotation = (phase * 360) % 360
+		end
+	end)
+
+	local SearchContainer = Create("Frame", {
+		Name = "SearchBox",
+		Parent = Topbar,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.new(0, 210, 0, 22),
+		BackgroundColor3 = Theme.Sidebar,
+		BorderSizePixel = 0
+	}, {
+		Create("UICorner", { CornerRadius = UDim.new(0, 3) }),
+		Create("UIStroke", { Color = Theme.Border, Thickness = 1 }),
+		Create("TextLabel", {
+			Position = UDim2.new(0, 7, 0, 0),
+			Size = UDim2.new(0, 14, 1, 0),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.Code,
+			Text = "⌕",
+			TextColor3 = Theme.SubText,
+			TextSize = 13
+		})
+	})
+
+	local SearchInput = Create("TextBox", {
+		Parent = SearchContainer,
+		Position = UDim2.new(0, 23, 0, 0),
+		Size = UDim2.new(1, -28, 1, 0),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.Gotham,
+		PlaceholderText = "Search...",
+		PlaceholderColor3 = Theme.SubText,
+		Text = "",
+		TextColor3 = Theme.Text,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ClearTextOnFocus = false
+	})
+
+	local dragging, dragInput, dragStart, startPos
+	Topbar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = MainFrame.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+	Topbar.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			local delta = input.Position - dragStart
+			MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+
+	local Sidebar = Create("Frame", {
+		Name = "Sidebar",
+		Parent = MainFrame,
+		Position = UDim2.new(0, 0, 0, 38),
+		Size = UDim2.new(0, 158, 1, -60),
+		BackgroundColor3 = Theme.Sidebar,
+		BorderSizePixel = 0
+	}, {
+		Create("Frame", {
+			Position = UDim2.new(1, -1, 0, 0),
+			Size = UDim2.new(0, 1, 1, 0),
+			BackgroundColor3 = Theme.Border,
+			BorderSizePixel = 0
+		})
+	})
+
+	local TabList = Create("ScrollingFrame", {
+		Parent = Sidebar,
+		Position = UDim2.new(0, 6, 0, 6),
+		Size = UDim2.new(1, -12, 1, -12),
+		BackgroundTransparency = 1,
+		ScrollBarThickness = 2,
+		ScrollBarImageColor3 = Theme.BorderLight,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y
+	}, {
+		Create("UIListLayout", {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 3)
+		})
+	})
+
+	local FooterAccentText = Create("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -10, 0, 0),
+		Size = UDim2.new(0.5, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.Code,
+		Text = "Obsidian UI • Remastered",
+		TextColor3 = Theme.Accent,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Right
+	})
+	RegisterAccent(FooterAccentText, "TextColor3")
+
+	local Footer = Create("Frame", {
+		Name = "Footer",
+		Parent = MainFrame,
+		Position = UDim2.new(0, 0, 1, -22),
+		Size = UDim2.new(1, 0, 0, 22),
+		BackgroundColor3 = Theme.Topbar,
+		BorderSizePixel = 0
+	}, {
+		Create("Frame", {
+			Position = UDim2.new(0, 0, 0, 0),
+			Size = UDim2.new(1, 0, 0, 1),
+			BackgroundColor3 = Theme.Border,
+			BorderSizePixel = 0
+		}),
+		Create("TextLabel", {
+			Position = UDim2.new(0, 10, 0, 0),
+			Size = UDim2.new(0.5, 0, 1, 0),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.Code,
+			Text = Config.Footer or "dsc.gg/abysallhubcontinued • Remastered",
+			TextColor3 = Theme.SubText,
+			TextSize = 11,
+			TextXAlignment = Enum.TextXAlignment.Left
+		}),
+		FooterAccentText
+	})
+
+	local ContentContainer = Create("Frame", {
+		Name = "ContentContainer",
+		Parent = MainFrame,
+		Position = UDim2.new(0, 159, 0, 38),
+		Size = UDim2.new(1, -159, 1, -60),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true
+	})
+
+	local SearchResultsPage = Create("ScrollingFrame", {
+		Name = "SearchResultsPage",
+		Parent = ContentContainer,
+		Position = UDim2.new(0, 8, 0, 8),
+		Size = UDim2.new(1, -16, 1, -16),
+		BackgroundTransparency = 1,
+		ScrollBarThickness = 2,
+		ScrollBarImageColor3 = Theme.Accent,
+		Visible = false,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y
+	}, {
+		Create("UIListLayout", {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 5)
+		})
+	})
+
+	local TogglePillStroke = Create("UIStroke", { Color = Theme.Accent, Thickness = 1 })
+	RegisterAccent(TogglePillStroke, "Color")
+
+	local TogglePill = Create("TextButton", {
+		Name = "MobileTogglePill",
+		Parent = ScreenGui,
+		Position = UDim2.new(0, 14, 0.5, -16),
+		Size = UDim2.new(0, 106, 0, 28),
+		BackgroundColor3 = Theme.Topbar,
+		Font = Enum.Font.Code,
+		Text = "Abysall RM",
+		TextColor3 = Theme.Text,
+		TextSize = 11,
+		AutoButtonColor = true
+	}, {
+		Create("UICorner", { CornerRadius = UDim.new(0, 4) }),
+		TogglePillStroke
+	})
+
+	TogglePill.MouseButton1Click:Connect(function()
+		Library.Visible = not Library.Visible
+		MainFrame.Visible = Library.Visible
+	end)
+
+	UserInputService.InputBegan:Connect(function(input, gpe)
+		if not gpe and input.KeyCode == Library.MenuKeybind then
+			Library.Visible = not Library.Visible
+			MainFrame.Visible = Library.Visible
+		end
+	end)
+
+	SearchInput:GetPropertyChangedSignal("Text"):Connect(function()
+		local query = string.lower(SearchInput.Text):gsub("^%s*(.-)%s*$", "%1")
+		if query == "" then
+			SearchResultsPage.Visible = false
+			if Window.ActiveTab then
+				Window.ActiveTab.Page.Visible = true
+			end
+			return
+		end
+
+		if Window.ActiveTab then
+			Window.ActiveTab.Page.Visible = false
+		end
+		SearchResultsPage.Visible = true
+
+		for _, child in ipairs(SearchResultsPage:GetChildren()) do
+			if child:IsA("Frame") or child:IsA("TextLabel") then
+				child:Destroy()
+			end
+		end
+
+		local matchCount = 0
+		for _, item in ipairs(Library.SearchableElements) do
+			if string.find(string.lower(item.Name), query, 1, true)
+				or string.find(string.lower(item.TabName), query, 1, true)
+				or string.find(string.lower(item.GroupName), query, 1, true)
+			then
+				matchCount += 1
+				local Row = Create("Frame", {
+					Parent = SearchResultsPage,
+					Size = UDim2.new(1, -4, 0, 32),
+					BackgroundColor3 = Theme.SectionBg
+				}, {
+					Create("UICorner", { CornerRadius = UDim.new(0, 3) }),
+					Create("UIStroke", { Color = Theme.Border, Thickness = 1 }),
+					Create("TextLabel", {
+						Position = UDim2.new(0, 8, 0, 2),
+						Size = UDim2.new(1, -80, 0, 15),
+						BackgroundTransparency = 1,
+						Font = Enum.Font.GothamSemibold,
+						Text = item.Name,
+						TextColor3 = item.Risky and Theme.Risky or Theme.Text,
+						TextSize = 11,
+						TextXAlignment = Enum.TextXAlignment.Left
+					}),
+					Create("TextLabel", {
+						Position = UDim2.new(0, 8, 0, 17),
+						Size = UDim2.new(1, -80, 0, 13),
+						BackgroundTransparency = 1,
+						Font = Enum.Font.Code,
+						Text = item.TabName .. " / " .. item.GroupName,
+						TextColor3 = Theme.SubText,
+						TextSize = 10,
+						TextXAlignment = Enum.TextXAlignment.Left
+					})
+				})
+
+				local JumpBtn = Create("TextButton", {
+					Parent = Row,
+					AnchorPoint = Vector2.new(1, 0.5),
+					Position = UDim2.new(1, -6, 0.5, 0),
+					Size = UDim2.new(0, 58, 0, 20),
+					BackgroundColor3 = Theme.ElementBg,
+					Font = Enum.Font.Code,
+					Text = "Jump",
+					TextColor3 = Theme.Text,
+					TextSize = 10
+				}, {
+					Create("UICorner", { CornerRadius = UDim.new(0, 3) }),
+					Create("UIStroke", { Color = Theme.BorderLight, Thickness = 1 })
+				})
+
+				JumpBtn.MouseButton1Click:Connect(function()
+					SearchInput.Text = ""
+					item.SelectTab()
+				end)
+			end
+		end
+
+		if matchCount == 0 then
+			Create("TextLabel", {
+				Parent = SearchResultsPage,
+				Size = UDim2.new(1, 0, 0, 34),
+				BackgroundTransparency = 1,
+				Font = Enum.Font.Code,
+				Text = "No results for '" .. SearchInput.Text .. "'",
+				TextColor3 = Theme.SubText,
+				TextSize = 12
+			})
+		end
+	end)
+
+	function Window:AddTab(TabName, Icon)
+		local Tab = {
+			Name = TabName,
+			Visible = true
+		}
+
+		local TabStroke = Create("UIStroke", { Color = Theme.Border, Thickness = 1, Transparency = 1 })
+
+		local TabBtn = Create("TextButton", {
+			Name = TabName .. "_Btn",
+			Parent = TabList,
+			Size = UDim2.new(1, 0, 0, 28),
+			BackgroundColor3 = Theme.SectionHeader,
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamSemibold,
+			Text = "",
+			AutoButtonColor = false
+		}, {
+			Create("UICorner", { CornerRadius = UDim.new(0, 3) }),
+			TabStroke
+		})
+
+		local Indicator = Create("Frame", {
+			Parent = TabBtn,
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 0, 0.5, 0),
+			Size = UDim2.new(0, 2, 1, -6),
+			BackgroundColor3 = Theme.Accent,
+			BorderSizePixel = 0,
+			Visible = false
+		})
+		RegisterAccent(Indicator, "BackgroundColor3")
+
+		local resolvedFrontierIcon = Frontier.ResolveIcon(Icon)
+		local IconLabel
+		if resolvedFrontierIcon then
+			IconLabel = Create("ImageLabel", {
+				Parent = TabBtn,
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, 9, 0.5, 0),
+				Size = UDim2.new(0, 14, 0, 14),
+				BackgroundTransparency = 1,
+				Image = resolvedFrontierIcon,
+				ImageColor3 = Theme.SubText
+			})
+		else
+			local iconMap = {
+				house = "⌂",
+				shield = "🛡",
+				eye = "👁",
+				earth = "🌐",
+				settings = "⚙",
+				info = "ℹ"
+			}
+			IconLabel = Create("TextLabel", {
+				Parent = TabBtn,
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, 9, 0.5, 0),
+				Size = UDim2.new(0, 14, 0, 14),
+				BackgroundTransparency = 1,
+				Font = Enum.Font.GothamBold,
+				Text = iconMap[Icon] or "•",
+				TextColor3 = Theme.SubText,
+				TextSize = 12
+			})
+		end
+
+		local BtnText = Create("TextLabel", {
+			Parent = TabBtn,
+			Position = UDim2.new(0, 29, 0, 0),
+			Size = UDim2.new(1, -34, 1, 0),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamMedium,
+			Text = TabName,
+			TextColor3 = Theme.SubText,
+			TextSize = 12,
+			TextXAlignment = Enum.TextXAlignment.Left
+		})
+
+		local Page = Create("ScrollingFrame", {
+			Name = TabName .. "_Page",
+			Parent = ContentContainer,
+			Position = UDim2.new(0, 8, 0, 8),
+			Size = UDim2.new(1, -16, 1, -16),
+			BackgroundTransparency = 1,
+			ScrollBarThickness = 2,
+			ScrollBarImageColor3 = Theme.BorderLight,
+			Visible = false,
+			CanvasSize = UDim2.new(0, 0, 0, 0),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y
+		}, {
+			Create("UIListLayout", {
+				SortOrder = Enum.SortOrder.LayoutOrder,
+				Padding = UDim.new(0, 7)
+			})
+		})
+
+		local WarningBox = Create("Frame", {
+			Name = "WarningBox",
+			Parent = Page,
+			LayoutOrder = 1,
+			Size = UDim2.new(1, -4, 0, 38),
+			BackgroundColor3 = Theme.WarningBg,
+			Visible = false
+		}, {
+			Create("UICorner", { CornerRadius = UDim.new(0, 3) }),
+			Create("UIStroke", { Color = Theme.WarningBorder, Thickness = 1 }),
+			Create("TextLabel", {
+				Name = "WTitle",
+				Position = UDim2.new(0, 9, 0, 3),
+				Size = UDim2.new(1, -18, 0, 14),
+				BackgroundTransparency = 1,
+				Font = Enum.Font.GothamBold,
+				Text = "Warning",
+				TextColor3 = Theme.Risky,
+				TextSize = 11,
+				TextXAlignment = Enum.TextXAlignment.Left
+			}),
+			Create("TextLabel", {
+				Name = "WText",
+				Position = UDim2.new(0, 9, 0, 18),
+				Size = UDim2.new(1, -18, 0, 15),
+				BackgroundTransparency = 1,
+				Font = Enum.Font.Gotham,
+				Text = "",
+				TextColor3 = Theme.Text,
+				TextSize = 11,
+				TextXAlignment = Enum.TextXAlignment.Left
+			})
+		})
+
+		function Tab:UpdateWarningBox(cfg)
+			cfg = cfg or {}
+			WarningBox.Visible = cfg.Visible == true
+			WarningBox.WTitle.Text = cfg.Title or "Warning"
+			WarningBox.WText.Text = cfg.Text or ""
+		end
+
+		local Columns = Create("Frame", {
+			Name = "Columns",
+			Parent = Page,
+			LayoutOrder = 2,
+			Size = UDim2.new(1, -4, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1
+		})
+
+		local LeftCol = Create("Frame", {
+			Name = "LeftColumn",
+			Parent = Columns,
+			Position = UDim2.new(0, 0, 0, 0),
+			Size = UDim2.new(0.492, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1
+		}, {
+			Create("UIListLayout", {
+				SortOrder = Enum.SortOrder.LayoutOrder,
+				Padding = UDim.new(0, 7)
+			})
+		})
+
+		local RightCol = Create("Frame", {
+			Name = "RightColumn",
+			Parent = Columns,
+			Position = UDim2.new(0.508, 0, 0, 0),
+			Size = UDim2.new(0.492, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1
+		}, {
+			Create("UIListLayout", {
+				SortOrder = Enum.SortOrder.LayoutOrder,
+				Padding = UDim.new(0, 7)
+			})
+		})
+
+		Tab.Page = Page
+
+		local function SelectTab()
+			if not Tab.Visible then return end
+			SearchResultsPage.Visible = false
+			for _, t in ipairs(Window.Tabs) do
+				t.Page.Visible = false
+				t.Btn.BackgroundTransparency = 1
+				t.Stroke.Transparency = 1
+				t.Indicator.Visible = false
+				t.TextLabel.TextColor3 = Theme.SubText
+				if t.IconLabel:IsA("ImageLabel") then
+					t.IconLabel.ImageColor3 = Theme.SubText
+				else
+					t.IconLabel.TextColor3 = Theme.SubText
+				end
+			end
+			Page.Visible = true
+			TabBtn.BackgroundTransparency = 0
+			TabStroke.Transparency = 0
+			Indicator.Visible = true
+			BtnText.TextColor3 = Theme.Text
+			if IconLabel:IsA("ImageLabel") then
+				IconLabel.ImageColor3 = Theme.Accent
+			else
+				IconLabel.TextColor3 = Theme.Accent
+			end
+			Window.ActiveTab = Tab
+		end
+
+		Tab.Select = SelectTab
+		TabBtn.MouseButton1Click:Connect(SelectTab)
+
+		table.insert(Window.Tabs, {
+			TabObj = Tab,
+			Page = Page,
+			Btn = TabBtn,
+			Stroke = TabStroke,
+			Indicator = Indicator,
+			TextLabel = BtnText,
+			IconLabel = IconLabel,
+			Select = SelectTab
+		})
+
+		if not Window.ActiveTab and Tab.Visible then
+			SelectTab()
+		end
+
+		local function CreateGroupboxContainer(ParentCol, Title, HideHeader)
+			local HeaderTopAccent = Create("Frame", {
+				Size = UDim2.new(1, 0, 0, 2),
+				BackgroundColor3 = Theme.Accent,
+				BorderSizePixel = 0,
+				Visible = not HideHeader
+			})
+			RegisterAccent(HeaderTopAccent, "BackgroundColor3")
+
+			local Box = Create("Frame", {
+				Name = Title .. "_Groupbox",
+				Parent = ParentCol,
+				Size = UDim2.new(1, 0, 0, 28),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundColor3 = Theme.SectionBg,
+				BorderSizePixel = 0
+			}, {
+				Create("UICorner", { CornerRadius = UDim.new(0, 3) }),
+				Create("UIStroke", { Color = Theme.Border, Thickness = 1 }),
+				Create("Frame", {
+					Name = "Header",
+					Size = UDim2.new(1, 0, 0, HideHeader and 0 or 24),
+					BackgroundColor3 = Theme.SectionHeader,
+					BorderSizePixel = 0,
+					Visible = not HideHeader
+				}, {
+					HeaderTopAccent,
+					Create("TextLabel", {
+						Position = UDim2.new(0, 9, 0, 1),
+						Size = UDim2.new(1, -18, 1, -1),
+						BackgroundTransparency = 1,
+						Font = Enum.Font.GothamBold,
+						Text = Title,
+						TextColor3 = Theme.Text,
+						TextSize = 11,
+						TextXAlignment = Enum.TextXAlignment.Left
+					}),
+					Create("Frame", {
+						Position = UDim2.new(0, 0, 1, -1),
+						Size = UDim2.new(1, 0, 0, 1),
+						BackgroundColor3 = Theme.Border,
+						BorderSizePixel = 0
+					})
+				})
+			})
+
+			local ItemsHolder = Create("Frame", {
+				Name = "Items",
+				Parent = Box,
+				Position = UDim2.new(0, 8, 0, HideHeader and 6 or 29),
+				Size = UDim2.new(1, -16, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundTransparency = 1
+			}, {
+				Create("UIListLayout", {
+					SortOrder = Enum.SortOrder.LayoutOrder,
+					Padding = UDim.new(0, 4)
+				}),
+				Create("UIPadding", {
+					PaddingBottom = UDim.new(0, 7)
+				})
+			})
+
+			local Group = {}
+
+			local function RegisterSearch(elName, elType, isRisky)
+				table.insert(Library.SearchableElements, {
+					Name = elName,
+					Type = elType,
+					TabName = TabName,
+					GroupName = Title,
+					Risky = isRisky,
+					SelectTab = SelectTab
+				})
+			end
+
+			function Group:AddDivider()
+				Create("Frame", {
+					Parent = ItemsHolder,
+					Size = UDim2.new(1, 0, 0, 5),
+					BackgroundTransparency = 1
+				}, {
+					Create("Frame", {
+						AnchorPoint = Vector2.new(0, 0.5),
+						Position = UDim2.new(0, 0, 0.5, 0),
+						Size = UDim2.new(1, 0, 0, 1),
+						BackgroundColor3 = Theme.Border,
+						BorderSizePixel = 0
+					})
+				})
+			end
+
+			function Group:AddLabel(textOrCfg, doesWrap)
+				local cfg = typeof(textOrCfg) == "table" and textOrCfg or { Text = tostring(textOrCfg or ""), DoesWrap = doesWrap }
+				local lbl = Create("TextLabel", {
+					Parent = ItemsHolder,
+					Size = UDim2.new(1, 0, 0, cfg.DoesWrap and 0 or 16),
+					AutomaticSize = cfg.DoesWrap and Enum.AutomaticSize.Y or Enum.AutomaticSize.None,
+					BackgroundTransparency = 1,
+					Font = Enum.Font.Gotham,
+					Text = cfg.Text or "",
+					TextColor3 = cfg.Color or Theme.SubText,
+					TextSize = 11,
+					TextWrapped = cfg.DoesWrap == true,
+					TextXAlignment = Enum.TextXAlignment.Left
+				})
+				return {
+					SetText = function(_, newTxt)
+						lbl.Text = tostring(newTxt or "")
+					end
+				}
+			end
+
+			function Group:AddToggle(id, cfg)
+				cfg = cfg or {}
+				local ToggleObj = {
+					Value = cfg.Default == true,
+					Callbacks = {}
+				}
+				Toggles[id] = ToggleObj
+				RegisterSearch(cfg.Text or id, "Toggle", cfg.Risky)
+
+				local Row = Create("Frame", {
+					Parent = ItemsHolder,
+					Size = UDim2.new(1, 0, 0, 20),
+					BackgroundTransparency = 1
+				})
+
+				local CheckStroke = Create("UIStroke", { Color = ToggleObj.Value and Theme.Accent or Theme.BorderLight, Thickness = 1 })
+
+				local CheckBox = Create("TextButton", {
+					Parent = Row,
+					AnchorPoint = Vector2.new(0, 0.5),
+					Position = UDim2.new(0, 0, 0.5, 0),
+					Size = UDim2.new(0, 14, 0, 14),
+					BackgroundColor3 = ToggleObj.Value and Theme.Accent or Theme.ElementBg,
+					Text = ToggleObj.Value and "✓" or "",
+					Font = Enum.Font.GothamBold,
+					TextColor3 = Color3.new(1, 1, 1),
+					TextSize = 10,
+					AutoButtonColor = false
+				}, {
+					Create("UICorner", { CornerRadius = UDim.new(0, 2) }),
+					CheckStroke
+				})
+
+				local LabelBtn = Create("TextButton", {
+					Parent = Row,
+					Position = UDim2.new(0, 20, 0, 0),
+					Size = UDim2.new(1, -56, 1, 0),
+					BackgroundTransparency = 1,
+					Font = Enum.Font.Gotham,
+					Text = cfg.Text or id,
+					TextColor3 = cfg.Disabled and Theme.SubText or (cfg.Risky and Theme.Risky or Theme.Text),
+					TextSize = 11,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					AutoButtonColor = false
+				})
+
+				local AddonContainer = Create("Frame", {
+					Parent = Row,
+					AnchorPoint = Vector2.new(1, 0.5),
+					Position = UDim2.new(1, 0, 0.5, 0),
+					Size = UDim2.new(0, 64, 0, 16),
+					BackgroundTransparency = 1
+				}, {
+					Create("UIListLayout", {
+						FillDirection = Enum.FillDirection.Horizontal,
+						HorizontalAlignment = Enum.HorizontalAlignment.Right,
+						VerticalAlignment = Enum.VerticalAlignment.Center,
+						Padding = UDim.new(0, 4)
+					})
+				})
+
+				function ToggleObj:SetValue(val)
+					if cfg.Disabled then return end
+					ToggleObj.Value = val == true
+					CheckBox.BackgroundColor3 = ToggleObj.Value and Theme.Accent or Theme.ElementBg
+					CheckBox.Text = ToggleObj.Value and "✓" or ""
+					CheckStroke.Color = ToggleObj.Value and Theme.Accent or Theme.BorderLight
+					for _, cb in ipairs(ToggleObj.Callbacks) do
+						task.spawn(cb, ToggleObj.Value)
+					end
+				end
+
+				function ToggleObj:OnChanged(cb)
+					table.insert(ToggleObj.Callbacks, cb)
+					if ToggleObj.Value then
+						task.spawn(cb, ToggleObj.Value)
+					end
+				end
+
+				function ToggleObj:AddKeyPicker(kpId, kpCfg)
+					kpCfg = kpCfg or {}
+					local KeyObj = { Value = kpCfg.Default or "None" }
+					Options[kpId] = KeyObj
+
+					local KeyBtn = Create("TextButton", {
+						Parent = AddonContainer,
+						Size = UDim2.new(0, 34, 0, 15),
+						BackgroundColor3 = Theme.ElementBg,
+						Font = Enum.Font.Code,
+						Text = "[" .. tostring(KeyObj.Value) .. "]",
+						TextColor3 = Theme.SubText,
+						TextSize = 9
+					}, {
+						Create("UICorner", { CornerRadius = UDim.new(0, 2) }),
+						Create("UIStroke", { Color = Theme.Border, Thickness = 1 })
+					})
+
+					local listening = false
+					KeyBtn.MouseButton1Click:Connect(function()
+						listening = true
+						KeyBtn.Text = "[...]"
+						KeyBtn.TextColor3 = Theme.Accent
+					end)
+
+					UserInputService.InputBegan:Connect(function(input, gpe)
+						if listening and input.UserInputType == Enum.UserInputType.Keyboard then
+							listening = false
+							KeyObj.Value = input.KeyCode.Name
+							KeyBtn.Text = "[" .. input.KeyCode.Name .. "]"
+							KeyBtn.TextColor3 = Theme.SubText
+						elseif not gpe and not listening and input.UserInputType == Enum.UserInputType.Keyboard then
+							if input.KeyCode.Name == tostring(KeyObj.Value) and kpCfg.SyncToggleState then
+								ToggleObj:SetValue(not ToggleObj.Value)
+							end
+						end
+					end)
+
+					function KeyObj:GetState()
+						return ToggleObj.Value
+					end
+					return KeyObj
+				end
+
+				function ToggleObj:AddColorPicker(cpId, cpCfg)
+					cpCfg = cpCfg or {}
+					local presets = {
+						cpCfg.Default or Color3.fromRGB(125, 85, 255),
+						Color3.fromRGB(139, 69, 19),
+						Color3.fromRGB(0, 255, 140),
+						Color3.fromRGB(0, 200, 255),
+						Color3.fromRGB(255, 75, 75),
+						Color3.fromRGB(255, 215, 0),
+						Color3.fromRGB(255, 255, 255)
+					}
+					local idx = 1
+					local ColorObj = { Value = presets[1], Callbacks = {} }
+					Options[cpId] = ColorObj
+
+					local ColorBtn = Create("TextButton", {
+						Parent = AddonContainer,
+						Size = UDim2.new(0, 20, 0, 13),
+						BackgroundColor3 = ColorObj.Value,
+						Text = ""
+					}, {
+						Create("UICorner", { CornerRadius = UDim.new(0, 2) }),
+						Create("UIStroke", { Color = Theme.BorderLight, Thickness = 1 })
+					})
+
+					function ColorObj:SetValue(newCol)
+						if typeof(newCol) == "Color3" then
+							ColorObj.Value = newCol
+							ColorBtn.BackgroundColor3 = newCol
+							for _, cb in ipairs(ColorObj.Callbacks) do
+								task.spawn(cb, newCol)
+							end
+						end
+					end
+
+					ColorBtn.MouseButton1Click:Connect(function()
+						idx = (idx % #presets) + 1
+						ColorObj:SetValue(presets[idx])
+					end)
+
+					function ColorObj:OnChanged(cb)
+						table.insert(ColorObj.Callbacks, cb)
+					end
+					return ColorObj
+				end
+
+				local function OnClick()
+					ToggleObj:SetValue(not ToggleObj.Value)
+				end
+				CheckBox.MouseButton1Click:Connect(OnClick)
+				LabelBtn.MouseButton1Click:Connect(OnClick)
+
+				return ToggleObj
+			end
+
+			function Group:AddSlider(id, cfg)
+				cfg = cfg or {}
+				local minVal = cfg.Min or 0
+				local maxVal = cfg.Max or 100
+				local rounding = cfg.Rounding or 0
+				local SliderObj = {
+					Value = cfg.Default or minVal,
+					Callbacks = {}
+				}
+				Options[id] = SliderObj
+				RegisterSearch(cfg.Text or id, "Slider", cfg.Risky)
+
+				local Holder = Create("Frame", {
+					Parent = ItemsHolder,
+					Size = UDim2.new(1, 0, 0, 29),
+					BackgroundTransparency = 1
+				})
+
+				Create("TextLabel", {
+					Parent = Holder,
+					Position = UDim2.new(0, 0, 0, 0),
+					Size = UDim2.new(0.75, 0, 0, 13),
+					BackgroundTransparency = 1,
+					Font = Enum.Font.Gotham,
+					Text = cfg.Text or id,
+					TextColor3 = cfg.Disabled and Theme.SubText or Theme.Text,
+					TextSize = 11,
+					TextXAlignment = Enum.TextXAlignment.Left
+				})
+
+				local Track = Create("TextButton", {
+					Parent = Holder,
+					Position = UDim2.new(0, 0, 0, 15),
+					Size = UDim2.new(1, 0, 0, 12),
+					BackgroundColor3 = Theme.ElementBg,
+					Text = "",
+					AutoButtonColor = false
+				}, {
+					Create("UICorner", { CornerRadius = UDim.new(0, 2) }),
+					Create("UIStroke", { Color = Theme.Border, Thickness = 1 })
+				})
+
+				local Fill = Create("Frame", {
+					Parent = Track,
+					Size = UDim2.new(math.clamp((SliderObj.Value - minVal) / math.max(0.001, (maxVal - minVal)), 0, 1), 0, 1, 0),
+					BackgroundColor3 = Theme.Accent,
+					BorderSizePixel = 0
+				}, {
+					Create("UICorner", { CornerRadius = UDim.new(0, 2) })
+				})
+				RegisterAccent(Fill, "BackgroundColor3")
+
+				local ValLabel = Create("TextLabel", {
+					Parent = Track,
+					Size = UDim2.new(1, 0, 1, 0),
+					BackgroundTransparency = 1,
+					Font = Enum.Font.Code,
+					Text = tostring(SliderObj.Value) .. "/" .. tostring(maxVal),
+					TextColor3 = Theme.Text,
+					TextSize = 10,
+					ZIndex = 3
+				})
+
+				function SliderObj:SetValue(newVal)
+					local mult = 10 ^ rounding
+					local clamped = math.clamp(newVal, minVal, maxVal)
+					local val = math.floor(clamped * mult + 0.5) / mult
+					SliderObj.Value = val
+					local pct = math.clamp((val - minVal) / math.max(0.001, (maxVal - minVal)), 0, 1)
+					Fill.Size = UDim2.new(pct, 0, 1, 0)
+					ValLabel.Text = tostring(val) .. "/" .. tostring(maxVal)
+					for _, cb in ipairs(SliderObj.Callbacks) do
+						task.spawn(cb, val)
+					end
+				end
+
+				local function UpdateFromInput(input)
+					if cfg.Disabled then return end
+					local pct = math.clamp((input.Position.X - Track.AbsolutePosition.X) / math.max(1, Track.AbsoluteSize.X), 0, 1)
+					local raw = minVal + (maxVal - minVal) * pct
+					SliderObj:SetValue(raw)
+				end
+
+				local sliding = false
+				Track.InputBegan:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+						sliding = true
+						UpdateFromInput(input)
+					end
+				end)
+				UserInputService.InputChanged:Connect(function(input)
+					if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+						UpdateFromInput(input)
+					end
+				end)
+				UserInputService.InputEnded:Connect(function(input)
+					if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+						sliding = false
+					end
+				end)
+
+				function SliderObj:OnChanged(cb)
+					table.insert(SliderObj.Callbacks, cb)
+				end
+
+				return SliderObj
+			end
+
+			function Group:AddDropdown(id, cfg)
+				cfg = cfg or {}
+				local values = cfg.Values or {}
+				local isMulti = cfg.Multi == true
+				local DropObj = {
+					Value = isMulti and {} or (typeof(cfg.Default) == "number" and values[cfg.Default] or cfg.Default or values[1] or "None"),
+					Values = values,
+					Callbacks = {}
+				}
+				if isMulti and typeof(cfg.Default) == "table" then
+					for _, v in ipairs(cfg.Default) do
+						DropObj.Value[v] = true
+					end
+				end
+				Options[id] = DropObj
+				RegisterSearch(cfg.Text or id, "Dropdown", cfg.Risky)
+
+				local Holder = Create("Frame", {
+					Parent = ItemsHolder,
+					Size = UDim2.new(1, 0, 0, cfg.Text and 36 or 21),
+					AutomaticSize = Enum.AutomaticSize.Y,
+					BackgroundTransparency = 1
+				})
+
+				if cfg.Text then
+					Create("TextLabel", {
+						Parent = Holder,
+						Position = UDim2.new(0, 0, 0, 0),
+						Size = UDim2.new(1, 0, 0, 14),
+						BackgroundTransparency = 1,
+						Font = Enum.Font.Gotham,
+						Text = cfg.Text,
+						TextColor3 = Theme.Text,
+						TextSize = 11,
+						TextXAlignment = Enum.TextXAlignment.Left
+					})
+				end
+
+				local function GetDisplayText()
+					if not isMulti then
+						return tostring(DropObj.Value)
+					end
+					local active = {}
+					for k, v in pairs(DropObj.Value) do
+						if v then table.insert(active, k) end
+					end
+					return #active > 0 and table.concat(active, ", ") or "None"
+				end
+
+				local DropBtn = Create("TextButton", {
+					Parent = Holder,
+					Position = UDim2.new(0, 0, 0, cfg.Text and 15 or 0),
+					Size = UDim2.new(1, 0, 0, 21),
+					BackgroundColor3 = Theme.ElementBg,
+					Font = Enum.Font.Gotham,
+					Text = "  " .. GetDisplayText(),
+					TextColor3 = Theme.SubText,
+					TextSize = 11,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					AutoButtonColor = false
+				}, {
+					Create("UICorner", { CornerRadius = UDim.new(0, 2) }),
+					Create("UIStroke", { Color = Theme.Border, Thickness = 1 }),
+					Create("TextLabel", {
+						AnchorPoint = Vector2.new(1, 0),
+						Position = UDim2.new(1, -7, 0, 0),
+						Size = UDim2.new(0, 14, 1, 0),
+						BackgroundTransparency = 1,
+						Font = Enum.Font.Code,
+						Text = "v",
+						TextColor3 = Theme.SubText,
+						TextSize = 10
+					})
+				})
+
+				local ListFrame = Create("ScrollingFrame", {
+					Parent = Holder,
+					Position = UDim2.new(0, 0, 0, cfg.Text and 38 or 23),
+					Size = UDim2.new(1, 0, 0, math.min(#values * 20 + 4, 115)),
+					BackgroundColor3 = Theme.Sidebar,
+					ScrollBarThickness = 2,
+					ScrollBarImageColor3 = Theme.BorderLight,
+					CanvasSize = UDim2.new(0, 0, 0, 0),
+					AutomaticCanvasSize = Enum.AutomaticSize.Y,
+					Visible = false
+				}, {
+					Create("UICorner", { CornerRadius = UDim.new(0, 2) }),
+					Create("UIStroke", { Color = Theme.BorderLight, Thickness = 1 }),
+					Create("UIListLayout", {
+						SortOrder = Enum.SortOrder.LayoutOrder,
+						Padding = UDim.new(0, 1)
+					})
+				})
+
+				local function RebuildList()
+					for _, c in ipairs(ListFrame:GetChildren()) do
+						if c:IsA("TextButton") then c:Destroy() end
+					end
+					ListFrame.Size = UDim2.new(1, 0, 0, math.min(#DropObj.Values * 20 + 4, 115))
+					for _, val in ipairs(DropObj.Values) do
+						local selected = isMulti and DropObj.Value[val] or (DropObj.Value == val)
+						local OptBtn = Create("TextButton", {
+							Parent = ListFrame,
+							Size = UDim2.new(1, 0, 0, 19),
+							BackgroundColor3 = selected and Theme.Accent or Theme.ElementBg,
+							BackgroundTransparency = selected and 0.65 or 0.4,
+							Font = Enum.Font.Gotham,
+							Text = (selected and "  ✓ " or "  ") .. tostring(val),
+							TextColor3 = selected and Theme.Text or Theme.SubText,
+							TextSize = 11,
+							TextXAlignment = Enum.TextXAlignment.Left
+						})
+
+						OptBtn.MouseButton1Click:Connect(function()
+							if isMulti then
+								DropObj.Value[val] = not DropObj.Value[val]
+								RebuildList()
+							else
+								DropObj.Value = val
+								ListFrame.Visible = false
+							end
+							DropBtn.Text = "  " .. GetDisplayText()
+							for _, cb in ipairs(DropObj.Callbacks) do
+								task.spawn(cb, DropObj.Value)
+							end
+						end)
+					end
+				end
+
+				RebuildList()
+
+				DropBtn.MouseButton1Click:Connect(function()
+					ListFrame.Visible = not ListFrame.Visible
+					if ListFrame.Visible then RebuildList() end
+				end)
+
+				function DropObj:SetValue(newVal)
+					if isMulti and typeof(newVal) == "table" then
+						DropObj.Value = {}
+						for k, v in pairs(newVal) do
+							if v then DropObj.Value[k] = true end
+						end
+					elseif not isMulti then
+						DropObj.Value = newVal
+					end
+					DropBtn.Text = "  " .. GetDisplayText()
+					RebuildList()
+					for _, cb in ipairs(DropObj.Callbacks) do
+						task.spawn(cb, DropObj.Value)
+					end
+				end
+
+				function DropObj:OnChanged(cb)
+					table.insert(DropObj.Callbacks, cb)
+				end
+
+				return DropObj
+			end
+
+			function Group:AddInput(id, cfg)
+				cfg = cfg or {}
+				local InputObj = {
+					Value = cfg.Default or "",
+					Callbacks = {}
+				}
+				Options[id] = InputObj
+				RegisterSearch(cfg.Text or id, "Input", false)
+
+				local Holder = Create("Frame", {
+					Parent = ItemsHolder,
+					Size = UDim2.new(1, 0, 0, 36),
+					BackgroundTransparency = 1
+				})
+
+				Create("TextLabel", {
+					Parent = Holder,
+					Size = UDim2.new(1, 0, 0, 14),
+					BackgroundTransparency = 1,
+					Font = Enum.Font.Gotham,
+					Text = cfg.Text or id,
+					TextColor3 = Theme.Text,
+					TextSize = 11,
+					TextXAlignment = Enum.TextXAlignment.Left
+				})
+
+				local Box = Create("TextBox", {
+					Parent = Holder,
+					Position = UDim2.new(0, 0, 0, 15),
+					Size = UDim2.new(1, 0, 0, 21),
+					BackgroundColor3 = Theme.ElementBg,
+					Font = Enum.Font.Gotham,
+					PlaceholderText = cfg.Placeholder or "",
+					PlaceholderColor3 = Theme.SubText,
+					Text = InputObj.Value,
+					TextColor3 = Theme.Text,
+					TextSize = 11,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ClearTextOnFocus = false
+				}, {
+					Create("UICorner", { CornerRadius = UDim.new(0, 2) }),
+					Create("UIStroke", { Color = Theme.Border, Thickness = 1 }),
+					Create("UIPadding", { PaddingLeft = UDim.new(0, 7) })
+				})
+
+				function InputObj:SetValue(txt)
+					InputObj.Value = tostring(txt or "")
+					Box.Text = InputObj.Value
+					for _, cb in ipairs(InputObj.Callbacks) do
+						task.spawn(cb, InputObj.Value)
+					end
+				end
+
+				Box.FocusLost:Connect(function()
+					InputObj.Value = Box.Text
+					for _, cb in ipairs(InputObj.Callbacks) do
+						task.spawn(cb, Box.Text)
+					end
+				end)
+
+				function InputObj:OnChanged(cb)
+					table.insert(InputObj.Callbacks, cb)
+				end
+
+				return InputObj
+			end
+
+			function Group:AddButton(cfgOrText, funcArg)
+				local cfg = typeof(cfgOrText) == "table" and cfgOrText or { Text = cfgOrText, Func = funcArg }
+				RegisterSearch(cfg.Text or "Button", "Button", cfg.Risky)
+
+				local Btn = Create("TextButton", {
+					Parent = ItemsHolder,
+					Size = UDim2.new(1, 0, 0, 22),
+					BackgroundColor3 = Theme.ElementBg,
+					Font = Enum.Font.GothamMedium,
+					Text = cfg.Text or "Button",
+					TextColor3 = cfg.Disabled and Theme.SubText or Theme.Text,
+					TextSize = 11,
+					AutoButtonColor = false
+				}, {
+					Create("UICorner", { CornerRadius = UDim.new(0, 2) }),
+					Create("UIStroke", { Color = Theme.Border, Thickness = 1 })
+				})
+
+				Btn.MouseEnter:Connect(function()
+					if not cfg.Disabled then
+						Tween(Btn, TweenInfo.new(0.12), { BackgroundColor3 = Theme.ElementHover })
+					end
+				end)
+				Btn.MouseLeave:Connect(function()
+					Tween(Btn, TweenInfo.new(0.12), { BackgroundColor3 = Theme.ElementBg })
+				end)
+
+				local lastClick = 0
+				Btn.MouseButton1Click:Connect(function()
+					if cfg.Disabled then return end
+					if cfg.DoubleClick then
+						if tick() - lastClick > 1.5 then
+							lastClick = tick()
+							Btn.Text = "Confirm: " .. (cfg.Text or "Button")
+							Btn.TextColor3 = Theme.Risky
+							task.delay(1.5, function()
+								if Btn and Btn.Parent then
+									Btn.Text = cfg.Text or "Button"
+									Btn.TextColor3 = Theme.Text
+								end
+							end)
+							return
+						end
+					end
+					if cfg.Func then
+						task.spawn(cfg.Func)
+					end
+				end)
+
+				return {
+					SetCallback = function(_, newFunc)
+						cfg.Func = newFunc
+					end
+				}
+			end
+
+			return Group
+		end
+
+		function Tab:AddLeftGroupbox(Title)
+			return CreateGroupboxContainer(LeftCol, Title, false)
+		end
+
+		function Tab:AddRightGroupbox(Title)
+			return CreateGroupboxContainer(RightCol, Title, false)
+		end
+
+		return Tab
+	end
+
+	return Window
+end
+
+--==============================================================================
+--// CLEAN UI SHELL (ALL LAYOUT & NAMES UPDATED)
+--==============================================================================
+
+local Window = Library:CreateWindow({
+	Title = "Abysall Hub Continued • Remastered",
+	Footer = "dsc.gg/abysallhubcontinued • Remastered"
+})
+
+local Tabs = {
+	General   = Window:AddTab("General", "house"),
+	Exploits  = Window:AddTab("Exploits", "shield"),
+	Visuals   = Window:AddTab("Visuals", "eye"),
+	Archives  = Window:AddTab("Archives", "rbxassetid://104508835882225"),
+	Stairwell = Window:AddTab("Stairwell", "rbxassetid://80017304328364"),
+	Halloween = Window:AddTab("New - Halloween", "rbxassetid://101034055693026"),
+	Settings  = Window:AddTab("Frontier", "settings"),
+	Info      = Window:AddTab("Info", "info")
+}
+
+local Groupboxes = {}
+local Functions = {}
+
+--// 1. GENERAL TAB
+Tabs.General:UpdateWarningBox({
+	Visible = true,
+	Title = "Risk Warning",
+	Text = "Features highlighted in red are risky."
+})
+
+Groupboxes.General_Character = Tabs.General:AddLeftGroupbox("Character")
+Groupboxes.General_Character:AddSlider("SpeedBoostSlider", { Text = "Speed Boost", Min = 0, Max = 100, Default = 0, Rounding = 0 })
+Groupboxes.General_Character:AddToggle("SpeedBoostToggle", { Text = "Enable Speed Boost", Default = false })
+Groupboxes.General_Character:AddToggle("EnableSprintToggle", { Text = "Habilitiar Sprint", Default = false })
+Toggles.EnableSprintToggle:AddKeyPicker("SprintKeybind", { Text = "Habilitiar Sprint", Default = "LeftShift", SyncToggleState = false })
+Groupboxes.General_Character:AddSlider("SprintSpeedSlider", { Text = "Sprint Bonus Speed", Min = 0, Max = 60, Default = 8, Rounding = 0 })
+Groupboxes.General_Character:AddDivider()
+Groupboxes.General_Character:AddToggle("FlyToggle", { Text = "Fly (VectorAssembly)", Default = false })
+Toggles.FlyToggle:AddKeyPicker("FlyKeybind", { Text = "Fly", Default = "F", SyncToggleState = true })
+Groupboxes.General_Character:AddSlider("FlySpeed", { Text = "Fly Speed", Min = 0, Max = 115, Default = 24, Rounding = 0 })
+Groupboxes.General_Character:AddDivider()
+Groupboxes.General_Character:AddToggle("NoclipToggle", { Text = "Noclip", Default = false })
+Toggles.NoclipToggle:AddKeyPicker("NoclipKeybind", { Text = "Noclip", Default = "N", SyncToggleState = true })
+Groupboxes.General_Character:AddToggle("RemoveClosetDelay", { Text = "Remove Closet Delay", Default = false })
+Groupboxes.General_Character:AddToggle("RemoveAcceleration", { Text = "Remove Acceleration", Default = false })
+Groupboxes.General_Character:AddDivider()
+Groupboxes.General_Character:AddToggle("EnableCharacterJump", { Text = "Enable Jumping", Default = false })
+Groupboxes.General_Character:AddToggle("EnableCharacterSlide", { Text = "Enable Sliding", Default = false })
+Groupboxes.General_Character:AddToggle("InfiniteJumps", { Text = "Infinite Jumps", Default = false })
+
+Groupboxes.General_Self = Tabs.General:AddLeftGroupbox("Self")
+Groupboxes.General_Self:AddToggle("DoorReachToggle", { Text = "Door Reach", Default = false })
+Groupboxes.General_Self:AddToggle("DisableIdleKick", { Text = "Disable Idle Kick", Default = false })
+Groupboxes.General_Self:AddDivider()
+Groupboxes.General_Self:AddSlider("PromptReachSlider", { Text = "Prompt Reach Multiplier", Min = 1, Max = 2, Default = 1, Rounding = 1 })
+Groupboxes.General_Self:AddToggle("InstantPrompts", { Text = "Instant Prompts", Default = false })
+Groupboxes.General_Self:AddToggle("PromptClip", { Text = "Prompt Clip", Default = false })
+
+Groupboxes.Self_Automation = Tabs.General:AddRightGroupbox("Automation")
+Groupboxes.Self_Automation:AddToggle("AutoBreakerBox", { Text = "Auto Breaker Box", Default = false })
+Groupboxes.Self_Automation:AddToggle("AutoSolveAnchors", { Text = "Auto Solve Anchors", Default = false })
+Groupboxes.Self_Automation:AddToggle("AutoHeartbeatMinigame", { Text = "Auto Heartbeat Minigame", Default = false })
+Groupboxes.Self_Automation:AddDivider()
+Groupboxes.Self_Automation:AddToggle("AutoUnlockPadlockToggle", { Text = "Auto Unlock Padlock", Default = false })
+Groupboxes.Self_Automation:AddSlider("AutoUnlockPadlockSlider", { Text = "Unlock Distance", Min = 1, Max = 50, Default = 25, Rounding = 0 })
+Groupboxes.Self_Automation:AddButton({ Text = "Guess Library Code", Func = function() end })
+Groupboxes.Self_Automation:AddToggle("AutoLibraryGuessCode", { Text = "Auto Guess Library Code", Default = false })
+Groupboxes.Self_Automation:AddToggle("AutoLibrary", { Text = "Auto Library", Default = false })
+Groupboxes.Self_Automation:AddToggle("AutoHotel", { Text = "Auto Hotel", Default = false })
+Groupboxes.Self_Automation:AddToggle("AutoHotelIgnoreEntities", { Text = "Ignore Entities", Default = false })
+Groupboxes.Self_Automation:AddDivider()
+Groupboxes.Self_Automation:AddToggle("AutoClosetToggle", { Text = "Auto Closet", Default = false })
+Groupboxes.Self_Automation:AddDropdown("AutoClosetEntityList", {
+	Text = "Ignore Entities",
+	Values = { "Rush", "Ambush", "Blitz", "A-60", "A-120", "DronesStampede", "Scribbles" },
+	Multi = true,
+	Default = {}
+})
+Groupboxes.Self_Automation:AddToggle("AutoInteractToggle", { Text = "Auto Interact", Default = false })
+Groupboxes.Self_Automation:AddDropdown("AutoInteractIgnoreList", {
+	Text = "Ignore",
+	Values = { "HidingSpot", "Bed", "Vent", "Glitch Fragment", "Plane", "Seat", "Chair", "Paintings", "FishTank", "Candy" },
+	Multi = true,
+	Default = {}
+})
+Groupboxes.Self_Automation:AddToggle("BringDrawersToggle", { Text = "Bring Drawers (Next 5 Rooms)", Default = false })
+Groupboxes.Self_Automation:AddButton({ Text = "Trigger Drawers Now (5 Rooms)", Func = function() end })
+
+Groupboxes.General_Teleports = Tabs.General:AddRightGroupbox("Teleports")
+Groupboxes.General_Teleports:AddToggle("TpNextDoor", { Text = "Auto TP Next Door", Default = false, Risky = true })
+Groupboxes.General_Teleports:AddButton({ Text = "TP To Next Door", Func = function() end })
+Groupboxes.General_Teleports:AddButton({ Text = "TP To Lobby", Func = function() end })
+
+Groupboxes.General_Notifiers = Tabs.General:AddRightGroupbox("Notifiers")
+Groupboxes.General_Notifiers:AddToggle("NotifyEntities", { Text = "Notify Entities", Default = false })
+Groupboxes.General_Notifiers:AddDropdown("EntityList", {
+	Text = "Entities to Notify",
+	Values = { "Rush", "Ambush", "Eyes", "Halt", "Blitz", "BackdoorLookman", "Screech", "A-60", "A-120", "Sally", "JeffTheKiller", "Groundskeeper", "Monument", "Bramble", "Creak", "Noise", "Weaveling", "Portrait", "Drones", "Scribbles" },
+	Multi = true,
+	Default = {}
+})
+Groupboxes.General_Notifiers:AddToggle("EntityChatToggle", { Text = "Chat Notify Entities", Default = false })
+Groupboxes.General_Notifiers:AddInput("EntityChatMessage", { Text = "Chat Suffix", Default = "spawned!", Placeholder = "spawned!" })
+Groupboxes.General_Notifiers:AddToggle("SkipSeekHotel", { Text = "Skip Seek (Hotel)", Default = false, Risky = true })
+Groupboxes.General_Notifiers:AddDivider()
+Groupboxes.General_Notifiers:AddToggle("NotifyItemsToggle", { Text = "Notify Items", Default = false })
+Groupboxes.General_Notifiers:AddDropdown("NotifyItemList", {
+	Text = "Items to Notify",
+	Values = { "Crucifix", "Lockpick", "Skeleton Key", "Vitamins", "Lighter", "Flashlight", "Bandage" },
+	Multi = true,
+	Default = {}
+})
+Groupboxes.General_Notifiers:AddToggle("NotifyItemsShowDistance", { Text = "Show Item Distance", Default = true })
+Groupboxes.General_Notifiers:AddToggle("NotifyOxygen", { Text = "Notify Oxygen", Default = false })
+Groupboxes.General_Notifiers:AddToggle("NotifyHasteTime", { Text = "Notify Haste Time", Default = false })
+
+Groupboxes.General_Audio = Tabs.General:AddRightGroupbox("Audio")
+Groupboxes.General_Audio:AddToggle("RemoveFootstepSounds", { Text = "Remove Footstep Sounds", Default = false })
+Groupboxes.General_Audio:AddToggle("RemoveInteractingSounds", { Text = "Remove Interacting Sounds", Default = false })
+Groupboxes.General_Audio:AddToggle("RemoveJamminMusic", { Text = "Remove Jammin Music", Default = false })
+
+--// 2. EXPLOITS TAB
+Tabs.Exploits:UpdateWarningBox({
+	Visible = true,
+	Title = "Risk Warning",
+	Text = "Features highlighted in red are risky."
+})
+
+Groupboxes.Exploits_Bypass = Tabs.Exploits:AddLeftGroupbox("Bypass")
+Groupboxes.Exploits_Bypass:AddToggle("AntiCheatBypass", { Text = "AntiCheatBypass", Default = false, Risky = true })
+Groupboxes.Exploits_Bypass:AddToggle("LadderBypass", { Text = "Ladder Bypass", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("PositionSpoof", { Text = "Position Spoof", Default = false, Risky = true })
+Groupboxes.Exploits_Bypass:AddDivider()
+Groupboxes.Exploits_Bypass:AddToggle("BypassEyes", { Text = "Bypass Eyes", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("BypassLookman", { Text = "Bypass Lookman", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("BypassSnare", { Text = "Bypass Snare", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("BypassChandelier", { Text = "Bypass Chandelier", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("BypassSeekObstructions", { Text = "Bypass Seek Obstructions", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("BypassGiggle", { Text = "Bypass Giggle", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("BypassGloombatEggs", { Text = "Bypass Gloombat Eggs", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("BypassDupe", { Text = "Bypass Dupe", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("BypassVacuum", { Text = "Bypass Vacuum", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("BypassKillbricks", { Text = "Bypass Killbricks", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("BypassSeekingWall", { Text = "Bypass Seeking Wall", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("BypassBanana", { Text = "Bypass Banana", Default = false })
+Groupboxes.Exploits_Bypass:AddToggle("BypassJeff", { Text = "Bypass Jeff The Killer", Default = false })
+
+Groupboxes.Exploits_Velocity = Tabs.Exploits:AddRightGroupbox("Velocity Manipulation")
+Groupboxes.Exploits_Velocity:AddToggle("VelocityManipulationToggle", { Text = "Velocity Manipulation", Default = false, Risky = true })
+Groupboxes.Exploits_Velocity:AddDropdown("VelocityManipulationMode", {
+	Text = "Mode",
+	Values = { "Velocity", "Pivot" },
+	Default = "Velocity"
+})
+
+Groupboxes.Exploits_Items = Tabs.Exploits:AddRightGroupbox("Items")
+Groupboxes.Exploits_Items:AddToggle("InfiniteItemsToggle", { Text = "Infinite Items", Default = false, Risky = true })
+Groupboxes.Exploits_Items:AddDropdown("InfiniteItemsList", {
+	Text = "Items",
+	Values = { "Lockpicks", "Skeleton Key", "Shears", "Multitool" },
+	Multi = true,
+	Default = {}
+})
+Groupboxes.Exploits_Items:AddToggle("InfCrucifix", { Text = "Infinite Crucifix", Default = false, Risky = true })
+
+Groupboxes.Exploits_Removals = Tabs.Exploits:AddRightGroupbox("Removals")
+Groupboxes.Exploits_Removals:AddToggle("RemoveScreech", { Text = "Remove Screech", Default = false })
+Groupboxes.Exploits_Removals:AddToggle("RemoveHalt", { Text = "Remove Halt", Default = false })
+Groupboxes.Exploits_Removals:AddToggle("RemoveA90", { Text = "Remove A-90", Default = false })
+Groupboxes.Exploits_Removals:AddToggle("RemoveDread", { Text = "Remove Dread", Default = false })
+Groupboxes.Exploits_Removals:AddToggle("RemoveSurge", { Text = "Remove Surge", Default = false })
+
+Groupboxes.Exploits_NoAttacks = Tabs.Exploits:AddRightGroupbox("No Attacks")
+Groupboxes.Exploits_NoAttacks:AddToggle("NoScreechDamage", { Text = "No Screech Attack", Default = false })
+Groupboxes.Exploits_NoAttacks:AddToggle("NoHaltDamage", { Text = "No Halt Attack", Default = false })
+Groupboxes.Exploits_NoAttacks:AddToggle("NoA90Damage", { Text = "No A-90 Attack", Default = false })
+Groupboxes.Exploits_NoAttacks:AddToggle("NoSurgeDamage", { Text = "No Surge Attack", Default = false })
+
+--// 3. VISUALS TAB
+Groupboxes.Visuals_Ambient = Tabs.Visuals:AddLeftGroupbox("Ambient & Lighting")
+Groupboxes.Visuals_Ambient:AddToggle("AmbientToggle", { Text = "Fullbright / Ambient", Default = false })
+:AddColorPicker("AmbientColor", { Text = "Ambient Color", Default = Color3.fromRGB(255, 255, 255) })
+Groupboxes.Visuals_Ambient:AddToggle("TransparentHidingSpotsToggle", { Text = "Transparent Hiding Spots", Default = false })
+Groupboxes.Visuals_Ambient:AddSlider("TransparentHidingSpotsSlider", { Text = "Hiding Spot Transparency", Min = 0.1, Max = 0.95, Default = 0.5, Rounding = 2 })
+
+Groupboxes.Visuals_Camera = Tabs.Visuals:AddLeftGroupbox("Camera & View")
+Groupboxes.Visuals_Camera:AddToggle("ThirdPersonToggle", { Text = "Third Person", Default = false })
+Groupboxes.Visuals_Camera:AddToggle("ThirdPersonWallCheck", { Text = "Third Person Wall Check", Default = true })
+Groupboxes.Visuals_Camera:AddSlider("ThirdPersonOffsetX", { Text = "Third Person Offset X", Min = -5, Max = 5, Default = 1.5, Rounding = 1 })
+Groupboxes.Visuals_Camera:AddSlider("ThirdPersonOffsetY", { Text = "Third Person Offset Y", Min = -3, Max = 5, Default = 1, Rounding = 1 })
+Groupboxes.Visuals_Camera:AddSlider("ThirdPersonOffsetZ", { Text = "Third Person Offset Z", Min = 2, Max = 14, Default = 5, Rounding = 1 })
+Groupboxes.Visuals_Camera:AddDivider()
+Groupboxes.Visuals_Camera:AddToggle("ViewmodelOffsetToggle", { Text = "Viewmodel Offset", Default = false })
+Groupboxes.Visuals_Camera:AddSlider("ViewmodelOffsetX", { Text = "Viewmodel X", Min = -5, Max = 5, Default = 0, Rounding = 1 })
+Groupboxes.Visuals_Camera:AddSlider("ViewmodelOffsetY", { Text = "Viewmodel Y", Min = -5, Max = 5, Default = 0, Rounding = 1 })
+Groupboxes.Visuals_Camera:AddSlider("ViewmodelOffsetZ", { Text = "Viewmodel Z", Min = -5, Max = 5, Default = 0, Rounding = 1 })
+Groupboxes.Visuals_Camera:AddDivider()
+Groupboxes.Visuals_Camera:AddToggle("SpectateEntityToggle", { Text = "Spectate Nearest Entity", Default = false })
+Groupboxes.Visuals_Camera:AddDropdown("SpecateEntityMode", { Text = "Spectate Mode", Values = { "Player to Entity", "Entity to Player" }, Default = "Player to Entity" })
+
+Groupboxes.Visuals_Removals = Tabs.Visuals:AddLeftGroupbox("Visual & Jumpscare Removals")
+Groupboxes.Visuals_Removals:AddToggle("RemoveCameraShake", { Text = "Remove Camera Shake", Default = false })
+Groupboxes.Visuals_Removals:AddToggle("RemoveCameraBobbing", { Text = "Remove Camera Bobbing", Default = false })
+Groupboxes.Visuals_Removals:AddToggle("DisableVoidJumpscare", { Text = "Disable Void Jumpscare", Default = false })
+Groupboxes.Visuals_Removals:AddToggle("DisableTimothyJumpscare", { Text = "Disable Timothy Jumpscare", Default = false })
+Groupboxes.Visuals_Removals:AddToggle("DisableGlitchJumpscare", { Text = "Disable Glitch Jumpscare", Default = false })
+Groupboxes.Visuals_Removals:AddToggle("DisableEntityJumpscares", { Text = "Disable Entity Jumpscares", Default = false })
+Groupboxes.Visuals_Removals:AddToggle("DisableHideVignette", { Text = "Disable Hide Vignette", Default = false })
+Groupboxes.Visuals_Removals:AddToggle("DisableFiredampEffect", { Text = "Disable Firedamp Effect", Default = false })
+Groupboxes.Visuals_Removals:AddToggle("RemoveCutscenes", { Text = "Remove Cutscenes", Default = false })
+
+Groupboxes.Visuals_ESP = Tabs.Visuals:AddRightGroupbox("ESP")
+Groupboxes.Visuals_ESP:AddToggle("ObjectiveESPToggle", { Text = "Objective ESP", Default = false })
+:AddColorPicker("ObjectiveESPColor", { Text = "Objective Color", Default = Color3.fromRGB(0, 255, 0) })
+Groupboxes.Visuals_ESP:AddToggle("DoorESPToggle", { Text = "Door ESP", Default = false })
+:AddColorPicker("DoorESPColor", { Text = "Door Color", Default = Color3.fromRGB(0, 200, 255) })
+Groupboxes.Visuals_ESP:AddToggle("HidingSpotESPToggle", { Text = "Hiding Spot ESP", Default = false })
+:AddColorPicker("HidingSpotESPColor", { Text = "Hiding Spot Color", Default = Color3.fromRGB(255, 170, 0) })
+Groupboxes.Visuals_ESP:AddToggle("PlayerESPToggle", { Text = "Player ESP", Default = false })
+:AddColorPicker("PlayerESPColor", { Text = "Player Color", Default = Color3.fromRGB(255, 255, 255) })
+Groupboxes.Visuals_ESP:AddToggle("ChestESPToggle", { Text = "Chest ESP", Default = false })
+:AddColorPicker("ChestESPColor", { Text = "Chest Color", Default = Color3.fromRGB(255, 255, 0) })
+Groupboxes.Visuals_ESP:AddToggle("ItemESPToggle", { Text = "Item ESP", Default = false })
+:AddColorPicker("ItemESPColor", { Text = "Item Color", Default = Color3.fromRGB(170, 0, 255) })
+Groupboxes.Visuals_ESP:AddToggle("CurrencyESPToggle", { Text = "Currency ESP", Default = false })
+:AddColorPicker("CurrencyESPColor", { Text = "Currency Color", Default = Color3.fromRGB(255, 255, 0) })
+Groupboxes.Visuals_ESP:AddToggle("LadderESPToggle", { Text = "Ladder ESP", Default = false })
+:AddColorPicker("LadderESPColor", { Text = "Ladder Color", Default = Color3.fromRGB(3, 67, 71) })
+Groupboxes.Visuals_ESP:AddToggle("StructuresESPToggle", { Text = "Structures ESP", Default = false })
+:AddColorPicker("StructuresESPColor", { Text = "Structures Color", Default = Color3.fromRGB(0, 175, 255) })
+Groupboxes.Visuals_ESP:AddDropdown("StructuresESPOptions", {
+	Text = "Structures ESP Filter",
+	Values = { "Crusher", "Grinder", "Generator", "Breaker", "Lever", "Ladder", "Gate" },
+	Multi = true,
+	Default = {}
+})
+Groupboxes.Visuals_ESP:AddToggle("TrashESPToggle", { Text = "Trash ESP", Default = false })
+:AddColorPicker("TrashESPColor", { Text = "Trash Color", Default = Color3.fromRGB(139, 69, 19) })
+Groupboxes.Visuals_ESP:AddToggle("CubbyESPToggle", { Text = "Cubby ESP", Default = false })
+:AddColorPicker("CubbyESPColor", { Text = "Cubby Color", Default = Color3.fromRGB(255, 185, 75) })
+Groupboxes.Visuals_ESP:AddToggle("MiscESPToggle", { Text = "Misc ESP", Default = false })
+:AddColorPicker("MiscESPColor", { Text = "Misc Color", Default = Color3.fromRGB(255, 255, 255) })
+Groupboxes.Visuals_ESP:AddDivider()
+Groupboxes.Visuals_ESP:AddToggle("EntityESPToggle", { Text = "Entity ESP", Default = false })
+:AddColorPicker("EntityESPColor", { Text = "Entity Color", Default = Color3.fromRGB(255, 0, 0) })
+Groupboxes.Visuals_ESP:AddDropdown("EntityESPOptions", {
+	Text = "Entity List",
+	Values = {
+		"Rush", "Bash", "Scribbles", "Teller", "DronesStampede", "Creak", "Noise", "Noise_TV",
+		"Balls", "Portrait", "CreakHalloween", "Weaveling", "Ambush", "Eyes", "Dupe", "Figure",
+		"Blitz", "Lookman", "Snare", "Giggle", "Gloombat Eggs", "Grumble", "A-60", "A-120",
+		"Sally", "Jeff the Killer", "Groundskeeper", "Mandrake Hole", "Monument", "Bramble",
+		"AR0xMBUSH", "RNIUSHCG=="
+	},
+	Multi = true,
+	Default = {}
+})
+Groupboxes.Visuals_ESP:AddDivider()
+Groupboxes.Visuals_ESP:AddToggle("ESPRainbow", { Text = "Rainbow Effect", Default = false })
+Groupboxes.Visuals_ESP:AddToggle("ESPShowDistance", { Text = "Show Distance", Default = true })
+Groupboxes.Visuals_ESP:AddSlider("ESPRenderLimit", { Text = "Render Limit", Min = 30, Max = 240, Default = 240, Rounding = 0 })
+Groupboxes.Visuals_ESP:AddSlider("ESPFillTransparency", { Text = "Fill Transparency", Min = 0, Max = 1, Default = 0.75, Rounding = 2 })
+Groupboxes.Visuals_ESP:AddSlider("ESPOutlineTransparency", { Text = "Outline Transparency", Min = 0, Max = 1, Default = 0, Rounding = 2 })
+Groupboxes.Visuals_ESP:AddSlider("ESPTextTransparency", { Text = "Text Transparency", Min = 0, Max = 1, Default = 0, Rounding = 2 })
+Groupboxes.Visuals_ESP:AddSlider("ESPTextOutlineTransparency", { Text = "Text Outline Transparency", Min = 0, Max = 1, Default = 0, Rounding = 2 })
+Groupboxes.Visuals_ESP:AddSlider("ESPFadeTime", { Text = "Fade Time", Min = 0, Max = 1, Default = 0.25, Rounding = 2 })
+Groupboxes.Visuals_ESP:AddSlider("ESPTextSize", { Text = "Text Size", Min = 12, Max = 24, Default = 20, Rounding = 0 })
+Groupboxes.Visuals_ESP:AddDropdown("ESPTextFont", {
+	Text = "Text Font",
+	Values = {
+		"Legacy","Arial","ArialBold","SourceSans","SourceSansBold","SourceSansLight","SourceSansItalic",
+		"Bodoni","Garamond","Cartoon","Code","Highway","SciFi","Arcade","Fantasy","Antique",
+		"SourceSansSemibold","Gotham","GothamMedium","GothamBold","GothamBlack","AmaticSC","Bangers",
+		"Creepster","DenkOne","Fondamento","FredokaOne","GrenzeGotisch","IndieFlower","JosefinSans",
+		"Jura","Kalam","LuckiestGuy","Merriweather","Michroma","Nunito","Oswald","PatrickHand",
+		"PermanentMarker","Roboto","RobotoCondensed","RobotoMono","Sarpanch","SpecialElite",
+		"TitilliumWeb","Ubuntu","BuilderSans","BuilderSansMedium","BuilderSansBold","BuilderSansExtraBold",
+		"Arimo","ArimoBold"
+	},
+	Default = "Highway"
+})
+Groupboxes.Visuals_ESP:AddDivider()
+Groupboxes.Visuals_ESP:AddToggle("ESPTracersToggle", { Text = "Enable Tracers", Default = false })
+Groupboxes.Visuals_ESP:AddDropdown("ESPTracersOrigin", { Text = "Tracer Origin", Values = { "Bottom", "Center", "Top", "Mouse" }, Default = "Bottom" })
+Groupboxes.Visuals_ESP:AddSlider("ESPTracerThickness", { Text = "Tracer Thickness", Min = 0.5, Max = 2, Default = 0.75, Rounding = 2 })
+Groupboxes.Visuals_ESP:AddToggle("ESPArrowsToggle", { Text = "Enable Arrows", Default = false })
+Groupboxes.Visuals_ESP:AddSlider("ESPArrowsRadius", { Text = "Arrow Radius", Min = 100, Max = 500, Default = 250, Rounding = 0 })
+
+--// 4. ARCHIVES TAB
+Groupboxes.Archives_AntiBypass = Tabs.Archives:AddLeftGroupbox("Anti/Bypass")
+Groupboxes.Archives_AntiBypass:AddToggle("AntiDrones", { Text = "Anti-Drones", Default = false })
+Groupboxes.Archives_AntiBypass:AddToggle("AntiAlma", { Text = "Anti-Alma", Default = false })
+Groupboxes.Archives_AntiBypass:AddToggle("AntiRansom", { Text = "Anti-Ransom", Default = false })
+Groupboxes.Archives_AntiBypass:AddToggle("AntiScribbles", { Text = "Anti-Scribbles", Default = false })
+Groupboxes.Archives_AntiBypass:AddToggle("DisableDroneStampede", { Text = "Disable Drone Stampede [FE]", Default = false })
+
+Groupboxes.Archives_Experimental = Tabs.Archives:AddRightGroupbox("Experimental")
+Groupboxes.Archives_Experimental:AddToggle("HonchoBoxESP", { Text = "Honcho Box Esp / Correct Box", Default = false })
+Groupboxes.Archives_Experimental:AddToggle("ShowerTimer", { Text = "Shower Timer", Default = false })
+Groupboxes.Archives_Experimental:AddToggle("SkipForgotMeNot", { Text = "Skip Forgot-Me-Not", Default = false })
+
+--// 5. STAIRWELL TAB
+Groupboxes.Stairwell_AntiMisc = Tabs.Stairwell:AddLeftGroupbox("Anti/Misc")
+Groupboxes.Stairwell_AntiMisc:AddToggle("TvDestroyNoiseTv", { Text = "Tv Destroy (NoiseTv)", Default = false })
+Groupboxes.Stairwell_AntiMisc:AddToggle("StairwellAntiNoise", { Text = "Anti-Noise", Default = false })
+Groupboxes.Stairwell_AntiMisc:AddToggle("DeleteCrushers", { Text = "Delete Crushers", Default = false })
+Groupboxes.Stairwell_AntiMisc:AddToggle("DisableCrushers", { Text = "Disable Crushers", Default = false })
+Groupboxes.Stairwell_AntiMisc:AddToggle("StairwellMeldRemover", { Text = "Meld Remover", Default = false })
+Groupboxes.Stairwell_AntiMisc:AddToggle("CreakAggressionBar", { Text = "Creak Agression Bar", Default = false })
+
+Groupboxes.Stairwell_Experimental = Tabs.Stairwell:AddRightGroupbox("Experimental")
+Groupboxes.Stairwell_Experimental:AddButton({ Text = "Tp Drops to Nearest Grinder", Func = function() end })
+Groupboxes.Stairwell_Experimental:AddButton({ Text = "Tp to Drops & Trash", Func = function() end })
+Groupboxes.Stairwell_Experimental:AddToggle("StairwellOrbitDrops", { Text = "Orbit Drops", Default = false })
+Groupboxes.Stairwell_Experimental:AddSlider("StairwellOrbitSpeed", { Text = "Orbit Speed", Min = 1, Max = 50, Default = 5, Rounding = 1 })
+Groupboxes.Stairwell_Experimental:AddSlider("StairwellOrbitDistance", { Text = "Orbit Distance", Min = 1, Max = 30, Default = 6, Rounding = 1 })
+Groupboxes.Stairwell_Experimental:AddSlider("StairwellOrbitHeight", { Text = "Orbit Height", Min = -10, Max = 20, Default = 2, Rounding = 1 })
+Groupboxes.Stairwell_Experimental:AddDivider()
+Groupboxes.Stairwell_Experimental:AddToggle("StairwellBringDropsInterval", { Text = "Bring Dropped Interval's", Default = false })
+Groupboxes.Stairwell_Experimental:AddSlider("StairwellDropsIntervalSlider", { Text = "Bring Interval (s)", Min = 0.2, Max = 10, Default = 1.5, Rounding = 1 })
+Groupboxes.Stairwell_Experimental:AddDivider()
+Groupboxes.Stairwell_Experimental:AddToggle("StairwellFlingCreak", { Text = "Fling Creak", Default = false })
+Groupboxes.Stairwell_Experimental:AddToggle("KillAllWithCart", { Text = "Kill All With Cart", Default = false })
+
+--// 6. NEW - HALLOWEEN TAB
+Groupboxes.Halloween_VaultBypass = Tabs.Halloween:AddLeftGroupbox("The Vault - Bypass & Safety")
+Groupboxes.Halloween_VaultBypass:AddToggle("VaultBypassHaste", { Text = "Bypass Haste / Timer", Default = false })
+Groupboxes.Halloween_VaultBypass:AddToggle("VaultBypassVacuum", { Text = "Bypass Vault Vacuum / Void", Default = false })
+Groupboxes.Halloween_VaultBypass:AddToggle("VaultBypassLookman", { Text = "Bypass Vault Lookman / Eyes", Default = false })
+Groupboxes.Halloween_VaultBypass:AddToggle("VaultAutoHideBlitz", { Text = "Auto Hide From Blitz", Default = false })
+
+Groupboxes.Halloween_VaultAuto = Tabs.Halloween:AddLeftGroupbox("The Vault - Automation & ESP")
+Groupboxes.Halloween_VaultAuto:AddToggle("VaultTimerLeverESP", { Text = "Timer Lever ESP", Default = false })
+:AddColorPicker("VaultLeverColor", { Text = "Lever ESP Color", Default = Color3.fromRGB(255, 200, 0) })
+Groupboxes.Halloween_VaultAuto:AddToggle("VaultAutoPullLevers", { Text = "Auto Pull Timer Levers", Default = false })
+Groupboxes.Halloween_VaultAuto:AddSlider("VaultLeverRange", { Text = "Lever Pull Range", Min = 5, Max = 45, Default = 18, Rounding = 0 })
+Groupboxes.Halloween_VaultAuto:AddButton({ Text = "Pull All Timer Levers Now", Func = function() end })
+Groupboxes.Halloween_VaultAuto:AddDivider()
+Groupboxes.Halloween_VaultAuto:AddToggle("VaultCoinESP", { Text = "Coin / Stardust ESP", Default = false })
+:AddColorPicker("VaultCoinColor", { Text = "Coin ESP Color", Default = Color3.fromRGB(255, 225, 45) })
+Groupboxes.Halloween_VaultAuto:AddToggle("VaultAutoCollectCoins", { Text = "Auto Collect Coins / Stardust", Default = false })
+Groupboxes.Halloween_VaultAuto:AddToggle("VaultExitESP", { Text = "Vault Exit ESP", Default = false })
+Groupboxes.Halloween_VaultAuto:AddToggle("VaultTimerHUD", { Text = "Show Vault / Haste Timer", Default = false })
+Groupboxes.Halloween_VaultAuto:AddButton({ Text = "TP To Vault Exit", Func = function() end })
+
+Groupboxes.Halloween_Candy = Tabs.Halloween:AddRightGroupbox("Halloween - Candy & Trick-or-Treat")
+Groupboxes.Halloween_Candy:AddToggle("HalloweenCandyESP", { Text = "Candy ESP", Default = false })
+:AddColorPicker("HalloweenCandyESPColor", { Text = "Candy ESP Color", Default = Color3.fromRGB(255, 140, 0) })
+Groupboxes.Halloween_Candy:AddToggle("HalloweenCandyAura", { Text = "Candy Aura (Auto Collect)", Default = false })
+Groupboxes.Halloween_Candy:AddSlider("HalloweenCandyAuraRange", { Text = "Candy Aura Range", Min = 5, Max = 40, Default = 15, Rounding = 0 })
+Groupboxes.Halloween_Candy:AddToggle("HalloweenAutoEatCandy", { Text = "Auto Eat Candy", Default = false })
+Groupboxes.Halloween_Candy:AddToggle("IgnoreBadCandy", { Text = "Ignore Bad / Trick Candy", Default = true })
+
+Groupboxes.Halloween_Entities = Tabs.Halloween:AddRightGroupbox("Halloween - Entities & Drops")
+Groupboxes.Halloween_Entities:AddToggle("HalloweenAntiPortrait", { Text = "Bypass Portrait", Default = false })
+Groupboxes.Halloween_Entities:AddToggle("HalloweenAntiWeaveling", { Text = "Bypass Weaveling", Default = false })
+Groupboxes.Halloween_Entities:AddToggle("HalloweenNotifyCandy", { Text = "Notify Candy Spawns", Default = false })
+Groupboxes.Halloween_Entities:AddToggle("HalloweenAutoBringDrops", { Text = "Auto Bring Drops", Default = false })
+Groupboxes.Halloween_Entities:AddSlider("HalloweenBringInterval", { Text = "Bring Interval (s)", Min = 0.2, Max = 10, Default = 1.5, Rounding = 1 })
+Groupboxes.Halloween_Entities:AddButton({ Text = "Bring All Drops Once", Func = function() end })
+
+--// 7. FRONTIER / SETTINGS TAB
+Groupboxes.Settings_Menu = Tabs.Settings:AddLeftGroupbox("Menu")
+Groupboxes.Settings_Menu:AddDropdown("MenuKeybindDrop", {
+	Text = "Menu Keybind",
+	Values = { "RightControl", "RightShift", "Insert", "Home", "End" },
+	Default = "RightControl"
+}):OnChanged(function(val)
+	if Enum.KeyCode[val] then
+		Library.MenuKeybind = Enum.KeyCode[val]
+	end
+end)
+Groupboxes.Settings_Menu:AddButton({
+	Text = "Unload UI",
+	Func = function()
+		if ScreenGui then
+			ScreenGui:Destroy()
+		end
+	end
+})
+
+Groupboxes.Settings_Theme = Tabs.Settings:AddLeftGroupbox("Themes")
+Groupboxes.Settings_Theme:AddDropdown("ThemePresetDrop", {
+	Text = "Theme Presets",
+	Values = { "Obsidian Purple", "Crimson Blood", "Emerald Night", "Cyan Cyber", "Amber Gold" },
+	Default = "Obsidian Purple"
+}):OnChanged(function(presetName)
+	local presets = {
+		["Obsidian Purple"] = Color3.fromRGB(125, 85, 255),
+		["Crimson Blood"] = Color3.fromRGB(225, 55, 75),
+		["Emerald Night"] = Color3.fromRGB(45, 205, 125),
+		["Cyan Cyber"] = Color3.fromRGB(45, 195, 245),
+		["Amber Gold"] = Color3.fromRGB(235, 165, 45)
+	}
+	if presets[presetName] then
+		UpdateThemeAccent(presets[presetName])
+		if Options.ThemeAccentColor then
+			Options.ThemeAccentColor:SetValue(presets[presetName])
+		end
+	end
+end)
+Groupboxes.Settings_Theme:AddToggle("ThemeAccentToggle", { Text = "Custom Accent", Default = false }):OnChanged(function(enabled)
+	if enabled and Options.ThemeAccentColor and Options.ThemeAccentColor.Value then
+		UpdateThemeAccent(Options.ThemeAccentColor.Value)
+	end
+end):AddColorPicker("ThemeAccentColor", { Text = "Accent Color", Default = Color3.fromRGB(125, 85, 255) }):OnChanged(function(col)
+	if Toggles.ThemeAccentToggle and Toggles.ThemeAccentToggle.Value then
+		UpdateThemeAccent(col)
+	end
+end)
+
+Groupboxes.Settings_Config = Tabs.Settings:AddRightGroupbox("Configuration")
+Groupboxes.Settings_Config:AddInput("ConfigNameInput", { Text = "Config Name", Placeholder = "default", Default = "default" })
+Groupboxes.Settings_Config:AddDropdown("ConfigListDrop", { Text = "Saved Configs", Values = { "default" }, Default = "default" })
+Groupboxes.Settings_Config:AddButton({
+	Text = "Save Config",
+	Func = function()
+		local cfgName = (Options.ConfigNameInput and Options.ConfigNameInput.Value ~= "" and Options.ConfigNameInput.Value) or "default"
+		local snapshot = { Toggles = {}, Options = {} }
+		for k, t in pairs(Toggles) do
+			snapshot.Toggles[k] = t.Value
+		end
+		for k, o in pairs(Options) do
+			if typeof(o.Value) == "Color3" then
+				snapshot.Options[k] = { _type = "Color3", r = o.Value.R, g = o.Value.G, b = o.Value.B }
+			elseif typeof(o.Value) == "table" then
+				local copy = {}
+				for subK, subV in pairs(o.Value) do copy[subK] = subV end
+				snapshot.Options[k] = copy
+			else
+				snapshot.Options[k] = o.Value
+			end
+		end
+		Library.SavedConfigs[cfgName] = snapshot
+		if Options.ConfigListDrop then
+			local list = {}
+			for name in pairs(Library.SavedConfigs) do table.insert(list, name) end
+			Options.ConfigListDrop.Values = list
+			Options.ConfigListDrop:SetValue(cfgName)
+		end
+		Library:Notify({ Title = "Config", Body = "Saved config '" .. cfgName .. "'." })
+	end
+})
+Groupboxes.Settings_Config:AddButton({
+	Text = "Load Config",
+	Func = function()
+		local cfgName = (Options.ConfigListDrop and Options.ConfigListDrop.Value) or "default"
+		local snap = Library.SavedConfigs[cfgName]
+		if not snap then
+			Library:Notify({ Title = "Config", Body = "No saved config named '" .. cfgName .. "'." })
+			return
+		end
+		for k, val in pairs(snap.Toggles or {}) do
+			if Toggles[k] and Toggles[k].SetValue then
+				Toggles[k]:SetValue(val)
+			end
+		end
+		for k, val in pairs(snap.Options or {}) do
+			if Options[k] and Options[k].SetValue then
+				if typeof(val) == "table" and val._type == "Color3" then
+					Options[k]:SetValue(Color3.new(val.r, val.g, val.b))
+				else
+					Options[k]:SetValue(val)
+				end
+			end
+		end
+		Library:Notify({ Title = "Config", Body = "Loaded config '" .. cfgName .. "'." })
+	end
+})
+
+Groupboxes.Settings_Notifications = Tabs.Settings:AddRightGroupbox("Notifications")
+Groupboxes.Settings_Notifications:AddDropdown("NotifyStyle", {
+	Text = "Style",
+	Values = { "Abysall", "Obsidian", "STX" },
+	Default = "Abysall"
+})
+Groupboxes.Settings_Notifications:AddToggle("NotifyPlaySound", { Text = "Play Sound", Default = true })
+Groupboxes.Settings_Notifications:AddSlider("NotifySoundVolume", { Text = "Sound Volume", Min = 0, Max = 10, Default = 3, Rounding = 0 })
+Groupboxes.Settings_Notifications:AddToggle("NotifyKeepNotifications", { Text = "Keep Notifications", Default = false })
+
+--// 8. INFO TAB
+Groupboxes.Info_Credits = Tabs.Info:AddLeftGroupbox("Credits")
+Groupboxes.Info_Credits:AddLabel("• Abysall Hub Continued • Remastered")
+Groupboxes.Info_Credits:AddLabel("• Full ESP System (Main.luau + Fixed Door & Trash ESP)")
+Groupboxes.Info_Credits:AddLabel("• Discord: dsc.gg/abysallhubcontinued")
+
+Groupboxes.Info_Changelog = Tabs.Info:AddRightGroupbox("Changelog")
+Groupboxes.Info_Changelog:AddLabel("• Main.luau ESP Library sistemi tam entegre edildi")
+Groupboxes.Info_Changelog:AddLabel("• Door ESP: Oda tabanlı [Locked] & [Key] algılama düzeltildi")
+Groupboxes.Info_Changelog:AddLabel("• Trash ESP: Stairwell & oda içi çöp nesneleri düzeltildi")
+
+--==============================================================================
+--// FULL ESP SYSTEM (MAIN.LUAU ENTEGRASYONU + DÜZELTİLMİŞ DOOR & TRASH ESP)
+--==============================================================================
+
+local CurrentRooms = Services.Workspace:FindFirstChild("CurrentRooms")
+
+getgenv().Abysall = getgenv().Abysall or {}
+local Abysall = getgenv().Abysall
+local BaseUrl = "https://raw.githubusercontent.com/coolcookiebusiness/AbysallHubContinued/main/"
+
+if not Abysall.ESPLibrary then
+	Abysall.ESPLibrary = loadstring(game:HttpGet(BaseUrl .. "Components/ESP.luau"))()
+end
+
+local Objects = {
+	Doors = {},
+	Trash = {},
+	Objectives = {},
+	HidingSpots = {},
+	Entities = {},
+	Items = {},
+	Chests = {},
+	Currency = {},
+	Ladders = {},
+	Misc = {}
+}
+
+local ESPConnections = {}
+local Connections = {}
+local ESPBlacklist = {}
+
+--// ESP Ekleme / Silme / Kara Liste Fonksiyonları
+Functions.AddESP = function(ESPOptions, RoomBased)
+	local Object = ESPOptions.Object
+	if not Object or table.find(ESPBlacklist, Object) then
+		return
+	end
+
+	if RoomBased then
+		local CurrentRoom = tonumber(LocalPlayer:GetAttribute("CurrentRoom"))
+		local ObjectRoom = tonumber(Object:GetAttribute("ParentRoom"))
+
+		if ObjectRoom == CurrentRoom then
+			Abysall.ESPLibrary:AddESP(ESPOptions)
+		end
+
+		if not ESPConnections[Object] then
+			local RoomConnection = LocalPlayer:GetAttributeChangedSignal("CurrentRoom"):Connect(function()
+				if Abysall.ESPLibrary.ColorTable and Abysall.ESPLibrary.ColorTable[Object] then
+					ESPOptions.Color = Abysall.ESPLibrary.ColorTable[Object]
+				end
+
+				local NewCurrentRoom = tonumber(LocalPlayer:GetAttribute("CurrentRoom"))
+				local ObjRoom = tonumber(Object:GetAttribute("ParentRoom"))
+
+				if ObjRoom == NewCurrentRoom then
+					Abysall.ESPLibrary:AddESP(ESPOptions)
+				else
+					Abysall.ESPLibrary:RemoveESP(Object)
+				end
+			end)
+
+			table.insert(Connections, RoomConnection)
+			ESPConnections[Object] = RoomConnection
+
+			Object.Destroying:Once(function()
+				RoomConnection:Disconnect()
+				ESPConnections[Object] = nil
+				if Abysall and Abysall.ESPLibrary then
+					Abysall.ESPLibrary:RemoveESP(Object)
+				end
+				local Pos = table.find(Connections, RoomConnection)
+				if Pos then table.remove(Connections, Pos) end
+			end)
+		end
+	else
+		Abysall.ESPLibrary:AddESP(ESPOptions)
+	end
+end
+
+Functions.RemoveESP = function(Object)
+	if not Object then return end
+	local Conn = ESPConnections[Object]
+	if Conn then
+		Conn:Disconnect()
+		ESPConnections[Object] = nil
+		local Pos = table.find(Connections, Conn)
+		if Pos then table.remove(Connections, Pos) end
+	end
+	Abysall.ESPLibrary:RemoveESP(Object)
+end
+
+Functions.BlacklistESP = function(Object)
+	if not table.find(ESPBlacklist, Object) then
+		table.insert(ESPBlacklist, Object)
+	end
+end
+
+--// İsim & Etiket Tabloları
+local PortraitName = "MirrorRig_Portrait_" .. LocalPlayer.Name
+
+local Entities = {
+	["Weaveling"] = { Alias = "Weaveling" },
+	["Creak-HALLOWEEN26"] = { Alias = "CreakHalloween" },
+	["TV_Stand"] = { Alias = "Noise_TV" },
+	[PortraitName] = { Alias = "Portrait" },
+	["StemsEntity"] = { Alias = "Balls" },
+	["NoiseModel"] = { Alias = "Noise" },
+	["Creak"] = { Alias = "Creak" },
+	["DronesStampede"] = { Alias = "DronesStampede" },
+	["TellerRig"] = { Alias = "Teller" },
+	["Scribbles"] = { Alias = "Scribbles" },
+	["BashMoving"] = { Alias = "Bash" },
+	["RushMoving"] = { Alias = "Rush" },
+	["AmbushMoving"] = { Alias = "Ambush" },
+	["Eyes"] = { Alias = "Eyes" },
+	["Lookman"] = { Alias = "Eyes" },
+	["BackdoorRush"] = { Alias = "Blitz" },
+	["BackdoorLookman"] = { Alias = "Lookman" },
+	["Groundskeeper"] = { Alias = "Groundskeeper" },
+	["A60"] = { Alias = "A-60" },
+	["A120"] = { Alias = "A-120" },
+	["GloombatSwarm"] = { Alias = "Gloombat Swarm" },
+	["GlitchRush"] = { Alias = "RNIUSHCG==" },
+	["GlitchAmbush"] = { Alias = "AR0xMBUSH" },
+	["MonumentEntity"] = { Alias = "Monument" },
+	["JeffTheKiller"] = { Alias = "Jeff the Killer" },
+	["CustomEntity"] = { Alias = "Custom Entity" },
+	["FrozenAmbush"] = { Alias = "Frozen Ambush" },
+	["SallyMoving"] = { Alias = "Sally" }
+}
+
+local ItemNames = {
+	["AbrahamHat"] = "Hat", ["KeyJewelry"] = "Jewerly Key",
+	["Leftovers"] = "Lunch Box", ["Haybale"] = "Haybale", ["WizardHat"] = "Wizard Hat",
+	["CandyBasket"] = "Candy Basket", ["BrokenHeadstone"] = "Broken Headstone",
+	["GiantGummyworm"] = "Giant Gummyworm", ["ChocolateCrate"] = "Crate of Chocolate",
+	["CandyBucket"] = "Candy Bucket", ["LargeCandyBag"] = "Large Candy Bag",
+	["SmallCauldron"] = "Small Cauldron", ["ObjectScanner"] = "Scanner",
+	["Drive"] = "Drive", ["SallyToyObtain"] = "Sally Toy",
+	["HoneyPot"] = "Honey Pot", ["FihFlakes"] = "Fih Food", ["SecretCD"] = "CD Disc",
+	["Pizza"] = "Pizza", ["PaperPlanePickup"] = "Paper Plane", ["Lighter"] = "Lighter",
+	["Flashlight"] = "Flashlight", ["Lockpick"] = "Lockpicks", ["Vitamins"] = "Vitamins",
+	["Bandage"] = "Bandage", ["StarVial"] = "Starlight Vial", ["StarBottle"] = "Starlight Bottle",
+	["StarJug"] = "Starlight Barrel", ["Shakelight"] = "Gummy Flashlight",
+	["Straplight"] = "Straplight", ["Bulklight"] = "Spotlight", ["Battery"] = "Battery",
+	["Candle"] = "Candle", ["Crucifix"] = "Crucifix", ["CrucifixWall"] = "Crucifix",
+	["Glowsticks"] = "Glowstick", ["SkeletonKey"] = "Skeleton Key", ["Candy"] = "Candy",
+	["ShieldMini"] = "Mini Shield Potion", ["ShieldBig"] = "Big Shield Potion",
+	["BandagePack"] = "Bandage Pack", ["BatteryPack"] = "Battery Pack",
+	["RiftCandle"] = "Moonlight Candle", ["LaserPointer"] = "Laser Pointer",
+	["HolyGrenade"] = "Holy Hand Grenade", ["Shears"] = "Shears", ["Smoothie"] = "Smoothie",
+	["Cheese"] = "Cheese", ["Bread"] = "Bread", ["AlarmClock"] = "Alarm Clock",
+	["RiftSmoothie"] = "Moonlight Smoothie", ["GweenSoda"] = "Gween Soda",
+	["GlitchCube"] = "Glitch Fragment", ["Scanner"] = "Tablet", ["Bomb"] = "Bomb",
+	["Knockbomb"] = "Knockbomb", ["Nanner"] = "Nanner", ["BigBomb"] = "Big Bomb",
+	["SnakeBox"] = "Hiding Box", ["GoldGun"] = "Golden Gun", ["StopSign"] = "Stop Sign",
+	["TipJar"] = "Tip Jar", ["Lantern"] = "Lantern", ["IronKey"] = "Iron Key",
+	["LotusPetal"] = "Lotus Petal", ["Compass"] = "Compass", ["LotusPetalPickup"] = "Lotus Petal",
+	["LanternLitItem"] = "Lantern", ["KeyIron"] = "Iron Key", ["IronKeyForCrypt"] = "Iron Key",
+	["LotusHolder"] = "Lotus Petal", ["Multitool"] = "Multitool", ["RiftJar"] = "Rift Jar",
+	["AloeVera"] = "Aloe Vera", ["Donut"] = "Donut", ["Lotus"] = "Lotus",
+	["BoxingGloves"] = "Boxing Gloves"
+}
+
+--// Trash ESP Hedefleri (Stairwell / Scrapper Çöpleri - ItemNames'den ayrıldı ki çakışma olmasın!)
+local TrashNames = {
+	["JerryCan"] = "Jerry Can",
+	["DinkyLamp"] = "Lamp",
+	["BottleCrate"] = "18+ Bottles",
+	["GweenSodaPack"] = "Gween Soda Pack",
+	["BrokenMonitor"] = "Broken Monitor",
+	["LargeScrew"] = "Screw",
+	["Trash"] = "Trash",
+	["TrashBag"] = "Trash Bag",
+	["ScrapMetal"] = "Scrap Metal",
+	["CardboardBox"] = "Cardboard Box",
+	["RustyPipe"] = "Rusty Pipe"
+}
+
+local ObjectiveLabels = {
+	["DepotHalloween"] = "Candy Magic",
+	["StairwellLockpickDoor"] = "Garage Door",
+	["Mirror"] = "Mirror",
+	["ShoppingCart"] = "Shopping Cart",
+	["StairwellFireAlarm"] = "Fire Alarm",
+	["StairwellScrapper"] = "Scrapper",
+	["ArchivesPackageDeposit"] = "BoxDeposit",
+	["Cellar"] = "Cellar",
+	["ArchivesFihTank"] = "Fih Tank",
+	["KeyObtain"] = "Door Key",
+	["ElectricalKeyObtain"] = "Electrical Key",
+	["MinesGenerator"] = "Generator",
+	["FuseObtain"] = "Generator Fuse",
+	["LiveHintBook"] = "Hint Book",
+	["LiveBreakerPolePickup"] = "Fuse Breaker",
+	["LibraryHintPaper"] = "Hint Paper",
+	["PickupItem"] = "Hint Paper",
+	["CringlePresent"] = "Present",
+	["LeverForGate"] = "Gate Lever",
+	["MinesGateButton"] = "Gate Button",
+	["GardenGateButton"] = "Gate Button"
+}
+
+local HidingSpotLabels = {
+	Wardrobe = "Closet", ["Backdoor_Wardrobe"] = "Closet", Toolshed = "Closet",
+	RetroWardrobe = "Closet", ["Wardrobe-FOOLS26"] = "Closet",
+	Locker_Large = "Locker", Rooms_Locker = "Hiding_Spot", Rooms_Locker_Fridge = "Locker",
+	Bed = "Bed", Double_Bed = "Double Bed", CircularVent = "Vent", Dumpster = "Dumpster"
+}
+
+local ChestLabels = {
+	ChestBox = true, ChestBoxLocked = true, Toolbox = true, Toolbox_Locked = true,
+	Chest_Vine = "Vine Chest", Toolshed_Small = "Toolshed", Locker_Small_Locked = "Locked Item Locker", MouseHole = "Mouse"
+}
+
+local EntityESPLabels = {
+	JeffTheKiller = "Jeff the Killer", GiggleCeiling = "Giggle",
+	Snare = "Snare", GrumbleRig = "Grumble",
+	Drakobloxxer = "Drakobloxxer", Hole = "Mandrake Hole", Groundskeeper = "Groundskeeper",
+	LiveEntityBramble = "Bramble", Figure = "Figure", FigureRig = "Figure", FigureRagdoll = "Figure",
+	FakeDoor = "Dupe", DoorFake = "Dupe"
+}
+
+local NodeEntities = {
+	Rush = true, Bash = true, Scribbles = true, DronesStampede = true, Ambush = true,
+	Eyes = true, Blitz = true, Lookman = true, ["A-60"] = true, ["A-120"] = true,
+	Sally = true, ["Jeff The Killer"] = true, Monument = true, ["AR0xMBUSH"] = true, ["RNIUSHCG=="] = true
+}
+
+local RusherAliases = {
+	Rush = true, Bash = true, Scribbles = true, DronesStampede = true, Ambush = true,
+	Eyes = true, Lookman = true, Blitz = true, ["A-60"] = true, ["A-120"] = true,
+	AR0xMBUSH = true, ["RNIUSHCG=="] = true, ["Custom Entity"] = true
+}
+
+--// DÜZELTİLMİŞ DOOR ESP YARDIMCISI (Main.luau FormatDoorText + Oda Tabanlı)
+local function GetDoorDisplayText(DoorObj)
+	local RoomNum = DoorObj:GetAttribute("DoorNumber") or (tonumber(DoorObj:GetAttribute("ParentRoom")) and (tonumber(DoorObj:GetAttribute("ParentRoom")) + 1)) or "?"
+	local Text = "Door " .. tostring(RoomNum)
+	local RoomModel = DoorObj:FindFirstAncestorOfClass("Model")
+	while RoomModel and RoomModel.Parent ~= CurrentRooms do
+		RoomModel = RoomModel.Parent
+	end
+
+	if RoomModel then
+		local Assets = RoomModel:FindFirstChild("Assets")
+		if Assets and (Assets:FindFirstChild("KeyObtain", true) or Assets:FindFirstChild("ElectricalKeyObtain", true)) then
+			Text = Text .. " [Key]"
+		elseif DoorObj:FindFirstChild("Lock", true) or DoorObj:FindFirstChild("Padlock", true) or DoorObj:GetAttribute("Locked") == true then
+			Text = Text .. " [Locked]"
+		end
+	end
+	return Text
+end
+
+local function ApplyDoorESP(DoorObj)
+	if not DoorObj or not DoorObj.Parent then return end
+	if DoorObj:GetAttribute("Opened") == true then
+		Functions.RemoveESP(DoorObj)
+		return
+	end
+	if Toggles.DoorESPToggle.Value then
+		Functions.AddESP({
+			Object = DoorObj,
+			Text = GetDoorDisplayText(DoorObj),
+			Color = Options.DoorESPColor.Value
+		}, DoorObj:GetAttribute("ParentRoom") ~= nil)
+	else
+		Functions.RemoveESP(DoorObj)
+	end
+end
+
+--// Toggle ve ColorPicker Bağlantıları
+
+-- 1. Door ESP (Düzeltildi)
+Toggles.DoorESPToggle:OnChanged(function()
+	for _, DoorObj in Objects.Doors do
+		ApplyDoorESP(DoorObj)
+	end
+end)
+Options.DoorESPColor:OnChanged(function(Value)
+	for _, DoorObj in Objects.Doors do
+		Abysall.ESPLibrary:UpdateObjectColor(DoorObj, Value)
+	end
+end)
+
+-- 2. Trash ESP (Düzeltildi - ModulePrompt şartı kaldırıldı, Model/BasePart & RoomBased/Global destekli)
+local function GetTrashLabel(Obj)
+	if TrashNames[Obj.Name] then
+		return TrashNames[Obj.Name]
+	end
+	if Obj:GetAttribute("Trash") or Obj:GetAttribute("IsTrash") or Obj:GetAttribute("ScrapValue") then
+		return Obj.Name
+	end
+	return nil
+end
+
+Toggles.TrashESPToggle:OnChanged(function(Value)
+	for _, Object in Objects.Trash do
+		if Value then
+			local Label = GetTrashLabel(Object) or Object.Name
+			Functions.AddESP({
+				Object = Object,
+				Text = Label,
+				Color = Options.TrashESPColor.Value
+			}, Object:GetAttribute("ParentRoom") ~= nil)
+		else
+			Functions.RemoveESP(Object)
+		end
+	end
+end)
+Options.TrashESPColor:OnChanged(function(Value)
+	for _, Object in Objects.Trash do
+		Abysall.ESPLibrary:UpdateObjectColor(Object, Value)
+	end
+end)
+
+-- 3. Objective ESP
+Toggles.ObjectiveESPToggle:OnChanged(function(Value)
+	for _, Object in Objects.Objectives do
+		if Value then
+			local Label = ObjectiveLabels[Object.Name]
+			if Object.Name == "TimerLever" then
+				Label = "Time Lever [+" .. tostring(Object:GetAttribute("AddTime")) .. "s]"
+			elseif Object.Name == "MinesAnchor" then
+				Label = "Anchor [" .. Object:WaitForChild("Sign").TextLabel.Text .. "]"
+			elseif Object.Name == "WaterPump" then
+				Functions.AddESP({ Object = Object.Wheel, Text = "Water Pump", Color = Options.ObjectiveESPColor.Value }, true)
+			elseif Object.Name == "VineGuillotine" then
+				Functions.AddESP({ Object = Object.Lever, Text = "Vine Lever", Color = Options.ObjectiveESPColor.Value }, true)
+			end
+			if Label then
+				Functions.AddESP({ Object = Object, Text = Label, Color = Options.ObjectiveESPColor.Value }, true)
+			end
+		else
+			if Object.Name == "WaterPump" and Object:FindFirstChild("Wheel") then
+				Functions.RemoveESP(Object.Wheel)
+			elseif Object.Name == "VineGuillotine" and Object:FindFirstChild("Lever") then
+				Functions.RemoveESP(Object.Lever)
+			end
+			Functions.RemoveESP(Object)
+		end
+	end
+end)
+Options.ObjectiveESPColor:OnChanged(function(Value)
+	for _, Object in Objects.Objectives do
+		Abysall.ESPLibrary:UpdateObjectColor(Object, Value)
+		if Object.Name == "WaterPump" and Object:FindFirstChild("Wheel") then
+			Abysall.ESPLibrary:UpdateObjectColor(Object.Wheel, Value)
+		elseif Object.Name == "VineGuillotine" and Object:FindFirstChild("Lever") then
+			Abysall.ESPLibrary:UpdateObjectColor(Object.Lever, Value)
+		end
+	end
+end)
+
+-- 4. Hiding Spot ESP
+Toggles.HidingSpotESPToggle:OnChanged(function(Value)
+	for _, Object in Objects.HidingSpots do
+		local Label = HidingSpotLabels[Object.Name] or (string.find(string.lower(Object.Name), "hidingspot") and "Hiding Spot" or nil)
+		if Value and Label then
+			Functions.AddESP({ Object = Object, Text = Label, Color = Options.HidingSpotESPColor.Value }, true)
+		elseif not Value then
+			Functions.RemoveESP(Object)
+		end
+	end
+end)
+Options.HidingSpotESPColor:OnChanged(function(Value)
+	for _, Object in Objects.HidingSpots do
+		Abysall.ESPLibrary:UpdateObjectColor(Object, Value)
+	end
+end)
+
+-- 5. Player ESP
+Toggles.PlayerESPToggle:OnChanged(function(Value)
+	task.wait()
+	for _, Player in Services.Players:GetPlayers() do
+		if Player.Character and Player ~= LocalPlayer then
+			if Value and Player:GetAttribute("Alive") == true then
+				Functions.AddESP({ Object = Player.Character, Text = Player.Name, Color = Options.PlayerESPColor.Value })
+			else
+				Functions.RemoveESP(Player.Character)
+			end
+		end
+	end
+end)
+Options.PlayerESPColor:OnChanged(function(Value)
+	for _, Player in Services.Players:GetPlayers() do
+		if Player.Character and Player ~= LocalPlayer then
+			Abysall.ESPLibrary:UpdateObjectColor(Player.Character, Value)
+		end
+	end
+end)
+
+-- 6. Chest ESP
+Toggles.ChestESPToggle:OnChanged(function(Value)
+	for _, Object in Objects.Chests do
+		if Value then
+			local Label
+			if Object.Name == "ChestBox" or Object.Name == "ChestBoxLocked" then
+				Label = Object:GetAttribute("Locked") and "Locked Chest" or "Chest"
+			elseif Object.Name == "Toolbox" or Object.Name == "Toolbox_Locked" then
+				Label = Object:GetAttribute("Locked") and "Locked Toolbox" or "Toolbox"
+			elseif ChestLabels[Object.Name] and ChestLabels[Object.Name] ~= true then
+				Label = ChestLabels[Object.Name]
+			end
+			if Label then
+				Functions.AddESP({ Object = Object, Text = Label, Color = Options.ChestESPColor.Value }, true)
+			end
+		else
+			Functions.RemoveESP(Object)
+		end
+	end
+end)
+Options.ChestESPColor:OnChanged(function(Value)
+	for _, Object in Objects.Chests do
+		Abysall.ESPLibrary:UpdateObjectColor(Object, Value)
+	end
+end)
+
+-- 7. Item ESP
+Toggles.ItemESPToggle:OnChanged(function(Value)
+	for _, Object in Objects.Items do
+		if Value then
+			local Label = ItemNames[Object.Name] or (Object.Name == "Green_Herb" and "Green Herb")
+			if Label then
+				Functions.AddESP({ Object = Object, Text = Label, Color = Options.ItemESPColor.Value }, Object:GetAttribute("ParentRoom") ~= nil)
+			end
+		else
+			Functions.RemoveESP(Object)
+		end
+	end
+end)
+Options.ItemESPColor:OnChanged(function(Value)
+	for _, Object in Objects.Items do
+		Abysall.ESPLibrary:UpdateObjectColor(Object, Value)
+	end
+end)
+
+-- 8. Currency ESP
+Toggles.CurrencyESPToggle:OnChanged(function(Value)
+	for _, Object in Objects.Currency do
+		if Value then
+			local Label
+			if Object.Name == "GoldPile" and Object:GetAttribute("GoldValue") then
+				Label = "Gold Pile [" .. Object:GetAttribute("GoldValue") .. "]"
+			elseif Object.Name == "StardustPickup" then
+				Label = "Stardust Pile"
+			end
+			if Label then
+				Functions.AddESP({ Object = Object, Text = Label, Color = Options.CurrencyESPColor.Value }, true)
+			end
+		else
+			Functions.RemoveESP(Object)
+		end
+	end
+end)
+Options.CurrencyESPColor:OnChanged(function(Value)
+	for _, Object in Objects.Currency do
+		Abysall.ESPLibrary:UpdateObjectColor(Object, Value)
+	end
+end)
+
+-- 9. Ladder ESP
+Toggles.LadderESPToggle:OnChanged(function(Value)
+	for _, Object in Objects.Ladders do
+		if Value then
+			Functions.AddESP({ Object = Object, Text = "Ladder", Color = Options.LadderESPColor.Value }, true)
+		else
+			Functions.RemoveESP(Object)
+		end
+	end
+end)
+Options.LadderESPColor:OnChanged(function(Value)
+	for _, Object in Objects.Ladders do
+		Abysall.ESPLibrary:UpdateObjectColor(Object, Value)
+	end
+end)
+
+-- 10. Misc ESP
+Toggles.MiscESPToggle:OnChanged(function(Value)
+	for _, Object in Objects.Misc do
+		if Value then
+			local Label = Object.Name
+			if Object.Name == "StairwellLockpickDoor" or Object.Name == "StiarwellLockpickDoor" then
+				Label = "Garage Door"
+			elseif Object.Name == "StairwellFireAlarm" then
+				Label = "Fire Alarm"
+			elseif Object.Name == "ShoppingCart" then
+				Label = "Shopping Cart"
+			elseif Object.Name == "ArchivesFihTank" or Object.Name == "ArchivesFishTank" then
+				Label = "Fish Tank"
+			end
+			Functions.AddESP({ Object = Object, Text = Label, Color = Options.MiscESPColor.Value }, true)
+		else
+			Functions.RemoveESP(Object)
+		end
+	end
+end)
+Options.MiscESPColor:OnChanged(function(Value)
+	for _, Object in Objects.Misc do
+		Abysall.ESPLibrary:UpdateObjectColor(Object, Value)
+	end
+end)
+
+-- 11. Entity ESP
+local function RefreshEntityESP()
+	for _, Object in Objects.Entities do
+		if Toggles.EntityESPToggle.Value then
+			local Label = EntityESPLabels[Object.Name]
+			if not Label and Entities[Object.Name] then
+				Label = Entities[Object.Name].Alias
+			end
+			if Label and Options.EntityESPOptions and Options.EntityESPOptions.Value[Label] then
+				local TargetObj = (Object.Name == "MonumentEntity" and Object:FindFirstChild("Top")) or Object
+				Functions.AddESP({ Object = TargetObj, Text = Label, Color = Options.EntityESPColor.Value }, NodeEntities[Label] ~= true)
+			else
+				Functions.RemoveESP(Object)
+			end
+		else
+			Functions.RemoveESP(Object)
+		end
+	end
+end
+
+Toggles.EntityESPToggle:OnChanged(function() RefreshEntityESP() end)
+if Options.EntityESPOptions then
+	Options.EntityESPOptions:OnChanged(function() RefreshEntityESP() end)
+end
+Options.EntityESPColor:OnChanged(function(Value)
+	for _, Object in Objects.Entities do
+		Abysall.ESPLibrary:UpdateObjectColor(Object, Value)
+	end
+end)
+
+--// ESP Library Varsayılanları & Ayar Bağlantıları
+Abysall.ESPLibrary:SetRainbow(false)
+Abysall.ESPLibrary:SetShowDistance(true)
+Abysall.ESPLibrary:SetFillTransparency(0.75)
+Abysall.ESPLibrary:SetOutlineTransparency(0)
+Abysall.ESPLibrary:SetTextTransparency(0)
+Abysall.ESPLibrary:SetTextOutlineTransparency(0)
+Abysall.ESPLibrary:SetRenderLimit(240)
+Abysall.ESPLibrary:SetFadeTime(0.25)
+Abysall.ESPLibrary:SetTextSize(20)
+Abysall.ESPLibrary:SetFont(Enum.Font.Highway)
+Abysall.ESPLibrary:SetTracers(false)
+Abysall.ESPLibrary:SetTracerSize(0.75)
+Abysall.ESPLibrary:SetTracerOrigin("Bottom")
+Abysall.ESPLibrary:SetArrows(false)
+Abysall.ESPLibrary:SetArrowRadius(250)
+Abysall.ESPLibrary:SetDistanceSizeRatio(0.8)
+
+if Toggles.ESPRainbow then Toggles.ESPRainbow:OnChanged(function(V) Abysall.ESPLibrary:SetRainbow(V) end) end
+if Toggles.ESPShowDistance then Toggles.ESPShowDistance:OnChanged(function(V) Abysall.ESPLibrary:SetShowDistance(V) end) end
+if Options.ESPFillTransparency then Options.ESPFillTransparency:OnChanged(function(V) Abysall.ESPLibrary:SetFillTransparency(V) end) end
+if Options.ESPOutlineTransparency then Options.ESPOutlineTransparency:OnChanged(function(V) Abysall.ESPLibrary:SetOutlineTransparency(V) end) end
+if Options.ESPTextTransparency then Options.ESPTextTransparency:OnChanged(function(V) Abysall.ESPLibrary:SetTextTransparency(V) end) end
+if Options.ESPTextOutlineTransparency then Options.ESPTextOutlineTransparency:OnChanged(function(V) Abysall.ESPLibrary:SetTextOutlineTransparency(V) end) end
+if Options.ESPFadeTime then Options.ESPFadeTime:OnChanged(function(V) Abysall.ESPLibrary:SetFadeTime(V) end) end
+if Options.ESPRenderLimit then Options.ESPRenderLimit:OnChanged(function(V) Abysall.ESPLibrary:SetRenderLimit(V) end) end
+if Options.ESPTextSize then Options.ESPTextSize:OnChanged(function(V) Abysall.ESPLibrary:SetTextSize(V) end) end
+if Options.ESPTextFont then Options.ESPTextFont:OnChanged(function(V) Abysall.ESPLibrary:SetFont(Enum.Font[V]) end) end
+if Toggles.ESPTracersToggle then Toggles.ESPTracersToggle:OnChanged(function(V) Abysall.ESPLibrary:SetTracers(V) end) end
+if Options.ESPTracersOrigin then Options.ESPTracersOrigin:OnChanged(function(V) Abysall.ESPLibrary:SetTracerOrigin(V) end) end
+if Options.ESPTracerThickness then Options.ESPTracerThickness:OnChanged(function(V) Abysall.ESPLibrary:SetTracerSize(V) end) end
+if Toggles.ESPArrowsToggle then Toggles.ESPArrowsToggle:OnChanged(function(V) Abysall.ESPLibrary:SetArrows(V) end) end
+if Options.ESPArrowsRadius then Options.ESPArrowsRadius:OnChanged(function(V) Abysall.ESPLibrary:SetArrowRadius(V) end) end
+
+--// Nesne Tanıma & Kuyruk Sistemi
+local AllowedInstances = {
+	Door=true,
+	GoldPile=true, KeyObtain=true, Drakobloxxer=true, FuseObtain=true,
+	MinesGenerator=true, JeffTheKiller=true, Snare=true, FakeDoor=true, DoorFake=true,
+	ChestBox=true, ChestBoxLocked=true, Chest_Vine=true, Locker_Small_Locked=true, Toolbox=true,
+	Toolbox_Locked=true, Wardrobe=true, ["Wardrobe-FOOLS26"]=true, Toolshed=true, Toolshed_Small=true,
+	Bed=true, MinesAnchor=true, Double_Bed=true, RetroWardrobe=true, Backdoor_Wardrobe=true,
+	Rooms_Locker=true, Rooms_Locker_Fridge=true, Locker_Large=true, FigureRig=true, FigureRagdoll=true,
+	TimerLever=true, Ladder=true, CircularVent=true, Dumpster=true, GrumbleRig=true,
+	GiggleCeiling=true, MinesGateButton=true, ElectricalKeyObtain=true, LibraryHintPaper=true,
+	WaterPump=true, CringlePresent=true, PickupItem=true, LiveHintBook=true,
+	LiveBreakerPolePickup=true, LeverForGate=true, GloomPile=true,
+	Green_Herb=true, MouseHole=true, StardustPickup=true, Hole=true, Groundskeeper=true, MandrakeLive=true,
+	GardenGateButton=true, LotusPetalPickup=true, VineGuillotine=true, LiveEntityBramble=true, ArchivesFihTank=true,
+	Cellar=true, ArchivesPackageDeposit=true, StairwellScrapper=true,
+	StairwellFireAlarm=true, ShoppingCart=true, Mirror=true, StairwellLockpickDoor=true, DepotHalloween=true
+}
+
+local function HandleESPObject(Object)
+	if not Object or not Object.Parent then return end
+
+	if CurrentRooms then
+		for _, Room in CurrentRooms:GetChildren() do
+			if Object:IsDescendantOf(Room) then
+				Object:SetAttribute("ParentRoom", tonumber(Room.Name))
+				break
+			end
+		end
+	end
+
+	local Name = Object.Name
+
+	-- Door ESP (Oda Kapıları - Sadece ana Door Modeli alınır, içindeki Door BasePart'ı atlanır)
+	if Name == "Door" and Object:IsA("Model") and Object.Parent and CurrentRooms and Object.Parent.Parent == CurrentRooms then
+		if not Object:GetAttribute("DoorNumber") then
+			local RoomNum = tonumber(Object.Parent.Name)
+			if RoomNum ~= nil then
+				Object:SetAttribute("DoorNumber", RoomNum + 1)
+			end
+		end
+		if not table.find(Objects.Doors, Object) then
+			table.insert(Objects.Doors, Object)
+			ApplyDoorESP(Object)
+			Object:GetAttributeChangedSignal("Opened"):Once(function()
+				Functions.RemoveESP(Object)
+				Functions.BlacklistESP(Object)
+			end)
+		end
+
+	-- Trash ESP (Stairwell / Scrapper Çöp Nesneleri - Model veya BasePart olması yeterli)
+	elseif GetTrashLabel(Object) and (Object:IsA("Model") or Object:IsA("BasePart")) then
+		-- Eğer BasePart üstteki bir Trash Modelinin parçasıysa tekrar ekleme
+		local ParentModel = Object:FindFirstAncestorOfClass("Model")
+		if ParentModel and GetTrashLabel(ParentModel) then
+			return
+		end
+		if not table.find(Objects.Trash, Object) then
+			table.insert(Objects.Trash, Object)
+			if Toggles.TrashESPToggle.Value then
+				Functions.AddESP({
+					Object = Object,
+					Text = GetTrashLabel(Object),
+					Color = Options.TrashESPColor.Value
+				}, Object:GetAttribute("ParentRoom") ~= nil)
+			end
+		end
+
+	-- Objectives
+	elseif Name == "KeyObtain" then
+		task.spawn(function()
+			task.wait(0.5)
+			if Object.Parent then
+				if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Door Key", Color = Options.ObjectiveESPColor.Value }, true) end
+				table.insert(Objects.Objectives, Object)
+			end
+		end)
+	elseif Name == "ElectricalKeyObtain" then
+		task.spawn(function()
+			task.wait(0.5)
+			if Object.Parent then
+				if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Electrical Key", Color = Options.ObjectiveESPColor.Value }, true) end
+				table.insert(Objects.Objectives, Object)
+			end
+		end)
+	elseif Name == "TimerLever" then
+		task.spawn(function()
+			task.wait(0.5)
+			if Object.Parent and Object:FindFirstChild("TakeTimer") then
+				Object:SetAttribute("AddTime", Object.TakeTimer.TextLabel.Text == "01:00" and 60 or 30)
+				if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Time Lever [+" .. Object:GetAttribute("AddTime") .. "s]", Color = Options.ObjectiveESPColor.Value }, true) end
+				Object:WaitForChild("Main").SoundToPlay.Played:Once(function()
+					Functions.RemoveESP(Object)
+					Functions.BlacklistESP(Object)
+				end)
+				table.insert(Objects.Objectives, Object)
+			end
+		end)
+	elseif Name == "DepotHalloween" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Candy Magic", Color = Options.ObjectiveESPColor.Value }, true) end
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "StairwellScrapper" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Scrapper", Color = Options.ObjectiveESPColor.Value }, true) end
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "ArchivesPackageDeposit" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "BoxDeposit", Color = Options.ObjectiveESPColor.Value }, true) end
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "Cellar" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Cellar", Color = Options.ObjectiveESPColor.Value }, true) end
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "LiveHintBook" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Hint Book", Color = Options.ObjectiveESPColor.Value }, true) end
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "LiveBreakerPolePickup" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Fuse Breaker", Color = Options.ObjectiveESPColor.Value }, true) end
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "LibraryHintPaper" or Name == "PickupItem" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Hint Paper", Color = Options.ObjectiveESPColor.Value }, true) end
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "MinesAnchor" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Anchor [" .. Object:WaitForChild("Sign").TextLabel.Text .. "]", Color = Options.ObjectiveESPColor.Value }, true) end
+		Object:GetAttributeChangedSignal("Activated"):Once(function()
+			Functions.RemoveESP(Object)
+			Functions.BlacklistESP(Object)
+		end)
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "WaterPump" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object:WaitForChild("Wheel"), Text = "Water Pump", Color = Options.ObjectiveESPColor.Value }, true) end
+		Object:WaitForChild("Wheel").Sound.Played:Once(function()
+			Functions.RemoveESP(Object.Wheel)
+			Functions.BlacklistESP(Object.Wheel)
+		end)
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "CringlePresent" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Present", Color = Options.ObjectiveESPColor.Value }, true) end
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "LeverForGate" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Gate Lever", Color = Options.ObjectiveESPColor.Value }, true) end
+		Object:WaitForChild("Main").SoundToPlay.Played:Once(function()
+			Functions.RemoveESP(Object)
+			Functions.BlacklistESP(Object)
+		end)
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "VineGuillotine" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object.Lever, Text = "Vine Lever", Color = Options.ObjectiveESPColor.Value }, true) end
+		Object.Lever:WaitForChild("ActivateEventPrompt"):GetAttributeChangedSignal("Interactions"):Once(function()
+			Functions.RemoveESP(Object.Lever)
+			Functions.BlacklistESP(Object.Lever)
+		end)
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "MinesGenerator" then
+		task.spawn(function()
+			task.wait(0.75)
+			if Object.Parent then
+				if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Generator", Color = Options.ObjectiveESPColor.Value }, true) end
+				Object:WaitForChild("Lever").Sound.Played:Once(function()
+					Functions.RemoveESP(Object)
+					Functions.BlacklistESP(Object)
+				end)
+				table.insert(Objects.Objectives, Object)
+			end
+		end)
+	elseif Name == "FuseObtain" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Generator Fuse", Color = Options.ObjectiveESPColor.Value }, true) end
+		Object:WaitForChild("Hitbox").FuseModel:GetPropertyChangedSignal("LocalTransparencyModifier"):Once(function()
+			Functions.RemoveESP(Object)
+			Functions.BlacklistESP(Object)
+		end)
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "MinesGateButton" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Gate Button", Color = Options.ObjectiveESPColor.Value }, true) end
+		Object.Parent:WaitForChild("MinesGate").Main.SoundOpen.Played:Once(function()
+			Functions.RemoveESP(Object)
+			Functions.BlacklistESP(Object)
+		end)
+		table.insert(Objects.Objectives, Object)
+	elseif Name == "GardenGateButton" then
+		if Toggles.ObjectiveESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Gate Button", Color = Options.ObjectiveESPColor.Value }, true) end
+		Object.Parent:WaitForChild("GardenGate").Collision.Sound.Played:Once(function()
+			Functions.RemoveESP(Object)
+			Functions.BlacklistESP(Object)
+		end)
+		table.insert(Objects.Objectives, Object)
+
+	-- Misc
+	elseif Name == "StairwellLockpickDoor" or Name == "StiarwellLockpickDoor" then
+		if Toggles.MiscESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Garage Door", Color = Options.MiscESPColor.Value }, true) end
+		table.insert(Objects.Misc, Object)
+	elseif Name == "Mirror" then
+		if Toggles.MiscESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Mirror", Color = Options.MiscESPColor.Value }, true) end
+		table.insert(Objects.Misc, Object)
+	elseif Name == "StairwellFireAlarm" then
+		if Toggles.MiscESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Fire Alarm", Color = Options.MiscESPColor.Value }, true) end
+		table.insert(Objects.Misc, Object)
+	elseif Name == "ShoppingCart" then
+		if Toggles.MiscESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Shopping Cart", Color = Options.MiscESPColor.Value }, true) end
+		table.insert(Objects.Misc, Object)
+	elseif Name == "ArchivesFihTank" or Name == "ArchivesFishTank" then
+		if Toggles.MiscESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Fish Tank", Color = Options.MiscESPColor.Value }, true) end
+		table.insert(Objects.Misc, Object)
+
+	-- Ladders
+	elseif Name == "Ladder" then
+		if Toggles.LadderESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Ladder", Color = Options.LadderESPColor.Value }, true) end
+		table.insert(Objects.Ladders, Object)
+
+	-- Hiding Spots
+	elseif HidingSpotLabels[Name] or string.find(string.lower(Name), "hidingspot") then
+		local Label = HidingSpotLabels[Name] or "Hiding Spot"
+		if Toggles.HidingSpotESPToggle.Value then
+			Functions.AddESP({ Object = Object, Text = Label, Color = Options.HidingSpotESPColor.Value }, true)
+		end
+		table.insert(Objects.HidingSpots, Object)
+
+	-- Chests
+	elseif Name == "ChestBox" or Name == "ChestBoxLocked" then
+		if Toggles.ChestESPToggle.Value then Functions.AddESP({ Object = Object, Text = Object:GetAttribute("Locked") and "Locked Chest" or "Chest", Color = Options.ChestESPColor.Value }, true) end
+		table.insert(Objects.Chests, Object)
+	elseif Name == "Toolbox" or Name == "Toolbox_Locked" then
+		if Toggles.ChestESPToggle.Value then Functions.AddESP({ Object = Object, Text = Object:GetAttribute("Locked") and "Locked Toolbox" or "Toolbox", Color = Options.ChestESPColor.Value }, true) end
+		table.insert(Objects.Chests, Object)
+	elseif Name == "Chest_Vine" then
+		if Toggles.ChestESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Vine Chest", Color = Options.ChestESPColor.Value }, true) end
+		table.insert(Objects.Chests, Object)
+	elseif Name == "Toolshed_Small" then
+		if Toggles.ChestESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Toolshed", Color = Options.ChestESPColor.Value }, true) end
+		table.insert(Objects.Chests, Object)
+	elseif Name == "Locker_Small_Locked" then
+		if Toggles.ChestESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Locked Item Locker", Color = Options.ChestESPColor.Value }, true) end
+		table.insert(Objects.Chests, Object)
+	elseif Name == "MouseHole" then
+		if Toggles.ChestESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Mouse", Color = Options.ChestESPColor.Value }, true) end
+		table.insert(Objects.Chests, Object)
+
+	-- Items
+	elseif ItemNames[Name] and (Object:FindFirstChild("ModulePrompt") or Object:IsA("Tool") or Object:IsA("Model")) then
+		if Toggles.ItemESPToggle.Value then
+			Functions.AddESP({ Object = Object, Text = ItemNames[Name], Color = Options.ItemESPColor.Value }, Object:GetAttribute("ParentRoom") ~= nil)
+		end
+		if Name == "LotusHolder" or Name == "LotusPetalPickup" then
+			Object.Handle:GetPropertyChangedSignal("LocalTransparencyModifier"):Connect(function()
+				Abysall.ESPLibrary:RemoveESP(Object)
+				Functions.BlacklistESP(Object)
+			end)
+		end
+		table.insert(Objects.Items, Object)
+	elseif Name == "Green_Herb" then
+		if Toggles.ItemESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Green Herb", Color = Options.ItemESPColor.Value }, true) end
+		table.insert(Objects.Items, Object)
+
+	-- Currency
+	elseif Name == "GoldPile" and Object:GetAttribute("GoldValue") then
+		if Toggles.CurrencyESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Gold Pile [" .. Object:GetAttribute("GoldValue") .. "]", Color = Options.CurrencyESPColor.Value }, true) end
+		table.insert(Objects.Currency, Object)
+	elseif Name == "StardustPickup" then
+		if Toggles.CurrencyESPToggle.Value then Functions.AddESP({ Object = Object, Text = "Stardust Pile", Color = Options.CurrencyESPColor.Value }, true) end
+		table.insert(Objects.Currency, Object)
+
+	-- Static / Room Entities
+	elseif Name == "MandrakeLive" then
+		if Toggles.EntityESPToggle.Value and Options.EntityESPOptions and Options.EntityESPOptions.Value["Mandrake Hole"] then
+			Functions.AddESP({ Object = Object.Hole, Text = "Mandrake Hole", Color = Options.EntityESPColor.Value }, true)
+		end
+		table.insert(Objects.Entities, Object.Hole)
+	elseif Name == "GiggleCeiling" then
+		if Toggles.EntityESPToggle.Value and Options.EntityESPOptions and Options.EntityESPOptions.Value["Giggle"] then
+			Functions.AddESP({ Object = Object, Text = "Giggle", Color = Options.EntityESPColor.Value }, true)
+		end
+		table.insert(Objects.Entities, Object)
+	elseif Name == "GloomPile" then
+		if Toggles.EntityESPToggle.Value and Options.EntityESPOptions and Options.EntityESPOptions.Value["Gloombat Eggs"] then
+			Functions.AddESP({ Object = Object, Text = "Gloombat Eggs", Color = Options.EntityESPColor.Value })
+		end
+		table.insert(Objects.Entities, Object)
+	elseif Name == "DoorFake" or Name == "FakeDoor" then
+		if Object.Parent and Object:FindFirstChild("Hidden") then
+			if Toggles.EntityESPToggle.Value and Options.EntityESPOptions and Options.EntityESPOptions.Value["Dupe"] then
+				Functions.AddESP({ Object = Object, Text = "Dupe", Color = Options.EntityESPColor.Value }, true)
+			end
+			table.insert(Objects.Entities, Object)
+		end
+	elseif Name == "Snare" then
+		if Toggles.EntityESPToggle.Value and Options.EntityESPOptions and Options.EntityESPOptions.Value["Snare"] then
+			Functions.AddESP({ Object = Object, Text = "Snare", Color = Options.EntityESPColor.Value }, true)
+		end
+		table.insert(Objects.Entities, Object)
+	elseif Name == "GrumbleRig" then
+		if Toggles.EntityESPToggle.Value and Options.EntityESPOptions and Options.EntityESPOptions.Value["Grumble"] then
+			Functions.AddESP({ Object = Object, Text = "Grumble", Color = Options.EntityESPColor.Value }, true)
+		end
+		table.insert(Objects.Entities, Object)
+	elseif Name == "LiveEntityBramble" then
+		if Toggles.EntityESPToggle.Value and Options.EntityESPOptions and Options.EntityESPOptions.Value["Bramble"] then
+			Functions.AddESP({ Object = Object, Text = "Bramble", Color = Options.EntityESPColor.Value }, true)
+		end
+		table.insert(Objects.Entities, Object)
+	elseif Name == "Groundskeeper" then
+		if Toggles.EntityESPToggle.Value and Options.EntityESPOptions and Options.EntityESPOptions.Value["Groundskeeper"] then
+			Functions.AddESP({ Object = Object, Text = "Groundskeeper", Color = Options.EntityESPColor.Value }, true)
+		end
+		table.insert(Objects.Entities, Object)
+	elseif Name == "Figure" or Name == "FigureRig" or Name == "FigureRagdoll" then
+		if Toggles.EntityESPToggle.Value and Options.EntityESPOptions and Options.EntityESPOptions.Value["Figure"] then
+			Functions.AddESP({ Object = Object, Text = "Figure", Color = Options.EntityESPColor.Value }, true)
+		end
+		table.insert(Objects.Entities, Object)
+	end
+end
+
+--// Hareketli / Dinamik Entity Spawn Yakalayıcı
+local function HandleEntitySpawn(Entity)
+	if not Entity or typeof(Entity) ~= "Instance" then return end
+
+	local Model = Entity:IsA("Humanoid") and Entity.Parent or Entity
+	if not Model or not Model:IsA("Model") then return end
+
+	local EntityData = Entities[Model.Name]
+	if not EntityData then return end
+	if Model:GetAttribute("Abysall_EntityHandled") then return end
+	Model:SetAttribute("Abysall_EntityHandled", true)
+
+	while not Model.PrimaryPart and Model.Parent do
+		for _, Child in Model:GetChildren() do
+			if Child:IsA("BasePart") then
+				Model.PrimaryPart = Child
+			end
+		end
+		if not Model.PrimaryPart then task.wait() end
+	end
+	task.wait(0.1)
+
+	if not Model.PrimaryPart or LocalPlayer:DistanceFromCharacter(Model.PrimaryPart.Position) >= 10000 then return end
+
+	local RealAlias = EntityData.Alias
+	if Model.Name ~= "GloombatSwarm" then
+		if Toggles.EntityESPToggle.Value and Options.EntityESPOptions and Options.EntityESPOptions.Value[RealAlias] then
+			if Model.Name == "MonumentEntity" and Model:FindFirstChild("Top") then
+				Functions.AddESP({ Object = Model.Top, Text = RealAlias, Color = Options.EntityESPColor.Value })
+			else
+				Functions.AddESP({ Object = Model, Text = RealAlias, Color = Options.EntityESPColor.Value })
+			end
+		end
+		table.insert(Objects.Entities, Model)
+	end
+
+	if RusherAliases[RealAlias] then
+		if not Model:FindFirstChild("HighlightHumanoid") then
+			Instance.new("Humanoid", Model).Name = "HighlightHumanoid"
+		end
+		local Root = Model.PrimaryPart
+		if Root then
+			Root.Transparency = 0.999
+			Root.Material = Enum.Material.Plastic
+		end
+	end
+end
+
+--// Object Queue & Workspace Tarayıcısı
+local ObjectQueue = {}
+
+local function QueueESPObject(Object)
+	local IsHidingSpot = typeof(Object.Name) == "string" and string.find(string.lower(Object.Name), "hidingspot")
+	if not AllowedInstances[Object.Name] and not IsHidingSpot and not ItemNames[Object.Name] and not GetTrashLabel(Object) then
+		return
+	end
+	table.insert(ObjectQueue, Object)
+end
+
+Services.RunService.RenderStepped:Connect(function()
+	for _ = 1, 12 do
+		local Obj = table.remove(ObjectQueue, 1)
+		if not Obj then break end
+		HandleESPObject(Obj)
+	end
+end)
+
+for _, Object in Services.Workspace:GetDescendants() do
+	QueueESPObject(Object)
+	if Entities[Object.Name] then
+		task.spawn(HandleEntitySpawn, Object)
+	end
+end
+
+Services.Workspace.DescendantAdded:Connect(function(Object)
+	QueueESPObject(Object)
+	local EntityModel = Object:IsA("Humanoid") and Object.Parent or Object
+	if EntityModel and EntityModel:IsA("Model") and Entities[EntityModel.Name] then
+		task.defer(function()
+			HandleEntitySpawn(Object)
+		end)
+	end
+end)
+
+Services.Workspace.ChildAdded:Connect(HandleEntitySpawn)
+
+--// Player ESP Dinleyicileri
+local function BindPlayerESP(Player)
+	if Player == LocalPlayer then return end
+	if Player.Character and Toggles.PlayerESPToggle.Value and Player:GetAttribute("Alive") == true then
+		Functions.AddESP({ Object = Player.Character, Text = Player.Name, Color = Options.PlayerESPColor.Value })
+	end
+	local CharConn = Player.CharacterAdded:Connect(function(NewCharacter)
+		if Toggles.PlayerESPToggle.Value then
+			Functions.AddESP({ Object = NewCharacter, Text = Player.Name, Color = Options.PlayerESPColor.Value })
+		end
+	end)
+	local DeadConn = Player:GetAttributeChangedSignal("Alive"):Connect(function()
+		if Player:GetAttribute("Alive") ~= true and Player.Character then
+			Functions.RemoveESP(Player.Character)
+		end
+	end)
+	Player.Destroying:Once(function()
+		CharConn:Disconnect()
+		DeadConn:Disconnect()
+	end)
+end
+
+for _, Player in Services.Players:GetPlayers() do
+	BindPlayerESP(Player)
+end
+Services.Players.PlayerAdded:Connect(BindPlayerESP)
+
+--// Periyodik Bellek & Silinen Nesne Temizleyici
+local LastClean = tick()
+Services.RunService.Heartbeat:Connect(function()
+	if tick() - LastClean <= 0.5 then return end
+	LastClean = tick()
+
+	for _, Array in Objects do
+		local I = #Array
+		while I >= 1 do
+			local Object = Array[I]
+			if Object == nil or not Object:IsDescendantOf(Services.Workspace) then
+				table.remove(Array, I)
+				local Conn = ESPConnections[Object]
+				if Conn then
+					Conn:Disconnect()
+					ESPConnections[Object] = nil
+					local Pos = table.find(Connections, Conn)
+					if Pos then table.remove(Connections, Pos) end
+				end
+			end
+			I -= 1
+		end
+	end
+end)
+
+Library:Notify({
+	Title = "Abysall Hub Remastered",
+	Body = "Tüm ESP sistemleri (Door & Trash ESP düzeltilmiş) yüklendi!"
+})
